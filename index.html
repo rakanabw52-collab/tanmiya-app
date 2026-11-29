@@ -4,13 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#2771ab">
-<meta name="app-build" content="2026-11-29-1167">
+<meta name="app-build" content="2026-11-29-1168">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="هدف">
 <title>مؤسسة هدف التنمية للمقاولات — النظام الشامل</title>
 <!-- PWA -->
-<link rel="manifest" href="manifest.json?v=1167">
+<link rel="manifest" href="manifest.json?v=1168">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -565,7 +565,7 @@ body.hd-privacy #vt-iv,body.hd-privacy #vt-sn,body.hd-privacy #vt-pn{
 
 </style>
 
-<link rel="stylesheet" href="ops.css?v=1167">
+<link rel="stylesheet" href="ops.css?v=1168">
 <script>
 window.SOPS='hd-ops-v1';
 window.opsData={
@@ -742,7 +742,7 @@ window.opsData={
       </div>
     </div>
   </div>
-    <div style="text-align:center;color:var(--t3);font-size:11px;margin-top:16px;line-height:1.8;padding-bottom:8px">هدف التنمية — النظام الشامل<br><span style="font-size:10.5px">© جميع حقوق الطبع محفوظة لدى هدف التنمية للمقاولات</span><br><span style="font-size:10.5px">إصدار التطبيق <bdi>1167</bdi></span></div>
+    <div style="text-align:center;color:var(--t3);font-size:11px;margin-top:16px;line-height:1.8;padding-bottom:8px">هدف التنمية — النظام الشامل<br><span style="font-size:10.5px">© جميع حقوق الطبع محفوظة لدى هدف التنمية للمقاولات</span><br><span style="font-size:10.5px">إصدار التطبيق <bdi>1168</bdi></span></div>
 </section>
 
 <!-- المشاريع -->
@@ -1576,7 +1576,7 @@ window.opsData={
       </div>
       <button class="btn btn-p btn-bl btn-sm" onclick="cleanOrphanInvs()" style="background:#B91C1C">🔎 مراجعة ربط الفواتير</button>
     </div>
-    <div style="text-align:center;color:var(--t3);font-size:11px;margin-top:12px;line-height:1.8">هدف التنمية — النظام الشامل<br><span style="font-size:10.5px">© جميع حقوق الطبع محفوظة لدى هدف التنمية للمقاولات</span><br><span style="font-size:10.5px">إصدار التطبيق <bdi>1167</bdi></span></div>
+    <div style="text-align:center;color:var(--t3);font-size:11px;margin-top:12px;line-height:1.8">هدف التنمية — النظام الشامل<br><span style="font-size:10.5px">© جميع حقوق الطبع محفوظة لدى هدف التنمية للمقاولات</span><br><span style="font-size:10.5px">إصدار التطبيق <bdi>1168</bdi></span></div>
   </div>
 </div>
 
@@ -1633,8 +1633,8 @@ window.opsData={
   <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" width="24" height="24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
 </button>
 <div class="toast" id="toast"></div>
-<script src="invoice-allocations.js?v=1167"></script>
-<script src="invoice-vat-adjustments.js?v=1167"></script>
+<script src="invoice-allocations.js?v=1168"></script>
+<script src="invoice-vat-adjustments.js?v=1168"></script>
 <script>
 /* ========== CONSTANTS ========== */
 
@@ -1968,7 +1968,7 @@ async function cloudPushAll(){
     for(const [table,id,data] of frozen){if(!await cloudPush(table,id,data))return false;_rememberBase(_syncKey(table,id),data);if(table==='settings'&&id==='ops-v1')Object.entries(data).forEach(([k,v])=>{if(Array.isArray(v))_rememberBase('ops:'+k,v);});}
     const current=[invs,projs,sett,progress,lets,auditLog,trash,audits,cfoReports,coa,journals,window.opsData||{}];
     if(frozen.some((g,i)=>JSON.stringify(g[2])!==JSON.stringify(current[i]))){setSyncBadge('syncing','تعديلات جديدة — جارٍ الحفظ');cloudPushDebounced();return false;}
-    window._hdSettingsBase=JSON.stringify(sett);_lastSyncFailure=null;_syncConflicts.clear();_syncResolutions.clear();_lastSync=Date.now();setSyncBadge('ok','مُزامن');return true;
+    window._hdSettingsBase=JSON.stringify(sett);_lastSyncFailure=null;_syncConflicts.clear();_syncResolutions.clear();_lastSync=Date.now();if(typeof _onSyncOk==='function')_onSyncOk();setSyncBadge('ok','مُزامن');return true;
   })().catch(e=>{setSyncBadge('err',e.message||'تعذرت المزامنة');return false;}).finally(()=>{_cloudPushJob=null;});
   return _cloudPushJob;
 }
@@ -2072,13 +2072,67 @@ async function cloudSyncNow(){
 }
 
 // رفع مؤجّل بعد كل تعديل (debounce)
-let _pushTimer=null;
+let _pushTimer=null,_dirtySince=0;
 function cloudPushDebounced(){
   if(_cloudReplacing)return;
   if(!_cloudOn)return;
+  if(!_dirtySince)_dirtySince=Date.now(); // بداية وجود تغيير لم يُرفع بعد
   clearTimeout(_pushTimer);
   setSyncBadge('syncing','حفظ...');
   _pushTimer=setTimeout(()=>{cloudSyncNow();},1500);
+}
+// ====== مراقب المزامنة: يحوّل فشل الرفع الصامت (جلسة منتهية/انقطاع) إلى إنذار بارز ======
+const STALE_SYNC_MS=180000; // 3 دقائق: الرفع العادي يكتمل خلال ثوانٍ
+function _onSyncOk(){_dirtySince=0;try{localStorage.setItem('hd-last-sync-ok',String(Date.now()));}catch(_){}_syncWatchHide();}
+function _syncWatchBar(){
+  let bar=document.getElementById('sync-stale-bar');
+  if(!bar){bar=document.createElement('div');bar.id='sync-stale-bar';
+   bar.style.cssText='position:fixed;top:0;left:0;right:0;z-index:100300;background:#B91C1C;color:#fff;padding:10px 14px;direction:rtl;font-family:Tajawal,Arial;font-weight:800;font-size:14px;line-height:1.7;box-shadow:0 2px 10px rgba(0,0,0,.25);display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;text-align:center';
+   document.body.appendChild(bar);}
+  return bar;
+}
+function _syncWatchHide(){const b=document.getElementById('sync-stale-bar');if(b)b.remove();}
+function _syncWatchShow(sessionLost,dirtyMs){
+  const bar=_syncWatchBar();const mins=Math.max(1,Math.round((dirtyMs||0)/60000));
+  const msg=sessionLost
+   ?'⛔ انتهت جلسة الدخول — بياناتك الجديدة لم تُرفع للسحابة. صدّر نسخة JSON ثم سجّل الدخول من جديد. لا تمسح بيانات المتصفح.'
+   :('⚠️ هناك تغييرات لم تُرفع للسحابة منذ '+mins+' دقيقة. تحقّق من الاتصال وأعد المحاولة، وإن استمر سجّل الدخول من جديد. لا تمسح بيانات المتصفح.');
+  bar.innerHTML='';
+  const span=document.createElement('span');span.textContent=msg;bar.appendChild(span);
+  const mkBtn=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.style.cssText='background:#fff;color:#B91C1C;border:0;border-radius:7px;padding:6px 12px;cursor:pointer;font-family:inherit;font-weight:800;white-space:nowrap';b.onclick=fn;bar.appendChild(b);};
+  mkBtn('تصدير JSON',()=>{try{expBak();}catch(_){}});
+  mkBtn('إعادة المحاولة',()=>{try{cloudSyncNow();}catch(_){}});
+  mkBtn('تسجيل الدخول من جديد',()=>{try{location.reload();}catch(_){}});
+}
+async function _verifySyncSession(){
+  try{
+    if(!_cloudOn||!window.HD_AUTHED||!cloudInit())return true; // لا ينطبق
+    const {data,error}=await _supa.auth.getSession();
+    const s=data&&data.session;
+    if(error||!s)return false;
+    if(s.expires_at&&(s.expires_at*1000)<Date.now()+5000)return false; // منتهية أو توشك
+    return true;
+  }catch(_){return true;} // لا نُطلق إنذارًا على خطأ غير مؤكد
+}
+let _syncHealthBusy=false;
+async function _checkSyncHealth(){
+  if(_syncHealthBusy)return;_syncHealthBusy=true;
+  try{
+    if(!_cloudOn||!window.HD_AUTHED){_syncWatchHide();return;}
+    if(typeof navigator!=='undefined'&&navigator.onLine===false){_syncWatchHide();return;} // دون إنترنت: وضع متوقع
+    const dirtyMs=_dirtySince?Date.now()-_dirtySince:0;
+    const stale=_dirtySince&&dirtyMs>STALE_SYNC_MS;
+    const sessionOk=await _verifySyncSession();
+    if(!sessionOk||stale)_syncWatchShow(!sessionOk,dirtyMs);
+    else _syncWatchHide();
+  }catch(_){}finally{_syncHealthBusy=false;}
+}
+if(!window._syncWatchStarted){
+  window._syncWatchStarted=true;
+  setInterval(_checkSyncHealth,60000);
+  try{window.addEventListener('online',_checkSyncHealth);window.addEventListener('focus',_checkSyncHealth);
+   document.addEventListener('visibilitychange',()=>{if(!document.hidden)_checkSyncHealth();});}catch(_){}
+  setTimeout(_checkSyncHealth,45000); // فحص مبكر بعد استقرار الإقلاع
 }
 
 // الاشتراك في التحديثات الفورية
@@ -10440,7 +10494,7 @@ async function smartUpdateCheck(){
   }catch(e){}finally{_versionCheckBusy=false;}
 }
 /* ===== بانر «تم التحديث» فوق: يظهر مرة واحدة بعد أي رفع لرقم الإصدار ===== */
-const APP_UPD_NOTE='نافذة «توثيق السداد السابق» صارت تعرض رقم الشراء والمورّد والمشروع (أو مصروف عام) والتصنيف والتاريخ والإجمالي لتعرف أيّ عملية تُوثّقها';
+const APP_UPD_NOTE='حماية من فقدان البيانات: إذا انتهت جلسة الدخول أو تعذّر الرفع للسحابة مدة، يظهر شريط أحمر ثابت ينبّهك أن تغييراتك لم تُرفع ويطلب تصدير نسخة وإعادة الدخول';
 let _updatedBannerHandled=false;
 function showUpdatedBanner(){
   try{
@@ -10467,7 +10521,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)smartUpdat
 <script>
 if('serviceWorker' in navigator){
   window.addEventListener('load',function(){
-    navigator.serviceWorker.register('sw.js?v=1167',{updateViaCache:'none'})
+    navigator.serviceWorker.register('sw.js?v=1168',{updateViaCache:'none'})
       .then(function(reg){console.log('SW registered');})
       .catch(function(err){console.log('SW failed:',err);});
   });
@@ -10544,15 +10598,15 @@ if('serviceWorker' in navigator){
     <div class="ops-modal-actions"><button class="ops-cancel" onclick="opsCloseModal()">إلغاء</button><button class="ops-save" onclick="opsSaveForm()">حفظ</button></div>
   </div>
 </div>
-<script src="purchase-payments.js?v=1167"></script>
-<script src="ops.js?v=1167"></script>
+<script src="purchase-payments.js?v=1168"></script>
+<script src="ops.js?v=1168"></script>
 
-<script src="settings.js?v=1167"></script>
-<script src="project-closeout.js?v=1167"></script>
-<script src="invoice-vat-review.js?v=1167"></script>
-<script src="data-quality.js?v=1167"></script>
-<script src="purchase-classification.js?v=1167"></script>
-<script src="purchase-classification-save.js?v=1167"></script>
-<script src="invoice-allocation-save.js?v=1167"></script>
+<script src="settings.js?v=1168"></script>
+<script src="project-closeout.js?v=1168"></script>
+<script src="invoice-vat-review.js?v=1168"></script>
+<script src="data-quality.js?v=1168"></script>
+<script src="purchase-classification.js?v=1168"></script>
+<script src="purchase-classification-save.js?v=1168"></script>
+<script src="invoice-allocation-save.js?v=1168"></script>
 </body>
 </html>

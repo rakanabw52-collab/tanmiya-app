@@ -1,5 +1,5 @@
-// Service Worker - نظام هدف التنمية (إصدار 1167 - تحديث)
-const CACHE_NAME = 'hadaf-1167';
+// Service Worker - نظام هدف التنمية (إصدار 1168 - تحديث)
+const CACHE_NAME = 'hadaf-1168';
 const ASSETS = [
   './','./index.html','./manifest.json',
   './icon-192.png','./icon-512.png','./apple-touch-icon.png','./brand-logo.png',
@@ -71,4 +71,4 @@ self.addEventListener('fetch',e=>{
 });
 
 self.addEventListener('message',e=>{if(e.data?.type==='SKIP_WAITING')self.skipWaiting();});
-console.log('✓ هدف التنمية إصدار 1167 — تحديث إجباري + إعدادات مرتبة');
+console.log('✓ هدف التنمية إصدار 1168 — تحديث إجباري + إعدادات مرتبة');
