@@ -78,7 +78,14 @@ window.openPurchasePaymentAccounting=function(id,paymentId){
  const opening=Math.round((N(x.paid)-(x.payments||[]).reduce((s,p)=>s+N(p.amount),0))*100)/100;
  const payment=paymentId==='opening'?{...x.openingPayment,amount:opening}:(x.payments||[]).find(p=>String(p.id)===String(paymentId));
  if(!payment||N(payment.amount)<=0)return toast('لا يوجد سداد سابق يحتاج التوثيق','er');
- financeModal(paymentId==='opening'?'توثيق السداد السابق محاسبيًا':'توثيق دفعة محاسبيًا','<p>المبلغ الموثق: <strong>'+M(payment.amount)+'</strong></p><p class="ops-note">هذا التوثيق لا يزيد المسدد ولا ينشئ دفعة جديدة. اختر تاريخ السداد الحقيقي وحسابه؛ لا نستخدم تاريخ الشراء بدلًا عنه.</p><div class="ops-form"><label class="ops-f">تاريخ السداد الفعلي<input id="pay-doc-date" type="date" value="'+E(payment.date||'')+'"></label><label class="ops-f">حساب النقدية / البنك<select id="pay-doc-account">'+purchaseCashOptions(payment.cashAccount||'')+'</select></label><label class="ops-f">طريقة الدفع<input id="pay-doc-method" value="'+E(payment.method||'')+'"></label></div><button class="h1077-btn" onclick="savePurchasePaymentAccounting(\''+E(id)+'\',\''+E(paymentId)+'\')">حفظ التوثيق</button>');
+ const _pdate=typeof fmtD==='function'?fmtD(x.date):(x.date||'—');
+ const _ctx='<div class="ops-note" style="background:#eef5fb;border:1px solid #d3e3f1;border-radius:8px;padding:8px 10px;line-height:1.9;font-size:13px">'
+  +'الشراء: <strong>'+E(x.number||'بدون رقم')+'</strong> · المورّد: <strong>'+E(poSupName(x)||'—')+'</strong>'
+  +'<br>المشروع: <strong>'+E(x.projectId?(pName(x.projectId)||'—'):'مصروف عام (بدون مشروع)')+'</strong>'
+  +(x.category?' · التصنيف: '+E(x.category):'')
+  +'<br>تاريخ الشراء: <strong>'+E(_pdate)+'</strong> · إجمالي الشراء: <strong>'+M(x.total)+'</strong>'
+  +'</div>';
+ financeModal(paymentId==='opening'?'توثيق السداد السابق محاسبيًا':'توثيق دفعة محاسبيًا',_ctx+'<p>المبلغ الموثق: <strong>'+M(payment.amount)+'</strong></p><p class="ops-note">هذا التوثيق لا يزيد المسدد ولا ينشئ دفعة جديدة. اختر تاريخ السداد الحقيقي وحسابه؛ لا نستخدم تاريخ الشراء بدلًا عنه.</p><div class="ops-form"><label class="ops-f">تاريخ السداد الفعلي<input id="pay-doc-date" type="date" value="'+E(payment.date||'')+'"></label><label class="ops-f">حساب النقدية / البنك<select id="pay-doc-account">'+purchaseCashOptions(payment.cashAccount||'')+'</select></label><label class="ops-f">طريقة الدفع<input id="pay-doc-method" value="'+E(payment.method||'')+'"></label></div><button class="h1077-btn" onclick="savePurchasePaymentAccounting(\''+E(id)+'\',\''+E(paymentId)+'\')">حفظ التوثيق</button>');
 };
 window.savePurchasePaymentAccounting=async function(id,paymentId){
  if(savingPayment)return;
