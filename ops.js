@@ -125,10 +125,31 @@ window.opsOpen=function(type,id,preset){window._opsEdit={type,id:id||'',preset:p
  else if(type==='bank'){title=id?'تعديل حركة بنكية':'حركة تسوية بنكية';f=field('of-date','التاريخ','date',x.date||today())+field('of-ref','مرجع البنك','text',x.bankRef)+selectf('of-proj','المشروع (اختياري)',projectOpts(x.projectId))+field('of-book','مبلغ الدفاتر','number',x.bookAmount,'step="0.01"')+field('of-bank','مبلغ كشف البنك','number',x.bankAmount,'step="0.01"')+textf('of-desc','البيان',x.description)+textf('of-notes','ملاحظات',x.notes);}
  else if(type==='due'){title=id?'تعديل ذمة':'ذمة يدوية';f=selectf('of-side','النوع','<option value="ar" '+(x.side!=='ap'?'selected':'')+'>مدينة — لنا</option><option value="ap" '+(x.side==='ap'?'selected':'')+'>دائنة — علينا</option>')+field('of-party','الطرف','text',x.party)+field('of-ref','المرجع','text',x.ref)+selectf('of-proj','المشروع',projectOpts(x.projectId))+field('of-date','التاريخ','date',x.date||today())+field('of-due','الاستحقاق','date',x.dueDate)+field('of-amount','المبلغ','number',x.amount,'step="0.01"')+field('of-paid','المسدد','number',x.paid||0,'step="0.01"')+selectf('of-status','الحالة','<option value="open" '+(x.status!=='paid'?'selected':'')+'>مفتوح</option><option value="paid" '+(x.status==='paid'?'selected':'')+'>مسدد</option>')+textf('of-notes','ملاحظات',x.notes);}
  else if(type==='user'){title=id?'تعديل مستخدم':'مستخدم جديد';f=field('of-name','الاسم','text',x.name)+field('of-email','البريد','email',x.email)+selectf('of-role','الدور','<option value="owner" '+(x.role==='owner'?'selected':'')+'>مالك</option><option value="manager" '+(x.role==='manager'?'selected':'')+'>مدير</option><option value="accountant" '+(x.role==='accountant'?'selected':'')+'>محاسب</option><option value="project_manager" '+(x.role==='project_manager'?'selected':'')+'>مدير مشروع</option><option value="procurement" '+(x.role==='procurement'?'selected':'')+'>مشتريات</option><option value="viewer" '+(x.role==='viewer'?'selected':'')+'>مشاهدة</option>')+selectf('of-active','الحالة','<option value="1" '+(x.active!==false?'selected':'')+'>نشط</option><option value="0" '+(x.active===false?'selected':'')+'>موقوف</option>')+textf('of-notes','ملاحظات',x.notes);}
- else if(type==='budget'){const pid=preset||x.projectId||window._opsProject;const _pn=pid?pName(pid):'';title=(x.id?'تعديل ميزانية المشروع':'ميزانية المشروع')+(_pn&&_pn!=='—'?' — '+_pn:'');f='<input type="hidden" id="of-proj" value="'+esc(pid)+'">'+field('of-total','الميزانية الإجمالية','number',x.total,'step="0.01"')+field('of-materials','مواد','number',x.materials,'step="0.01"')+field('of-labor','عمالة','number',x.labor,'step="0.01"')+field('of-equipment','معدات','number',x.equipment,'step="0.01"')+field('of-subcontracts','مقاولو باطن','number',x.subcontracts,'step="0.01"')+field('of-overhead','مصاريف عامة/احتياطي','number',x.overhead,'step="0.01"')+textf('of-notes','ملاحظات الميزانية',x.notes);}
+ else if(type==='budget'){const pid=preset||x.projectId||window._opsProject;const _pn=pid?pName(pid):'';title=(x.id?'تعديل ميزانية المشروع':'ميزانية المشروع')+(_pn&&_pn!=='—'?' — '+_pn:'');f='<input type="hidden" id="of-proj" value="'+esc(pid)+'">'+field('of-total','الميزانية الإجمالية','number',x.total,'step="0.01"')+field('of-materials','مواد','number',x.materials,'step="0.01"')+field('of-labor','عمالة','number',x.labor,'step="0.01"')+field('of-equipment','معدات','number',x.equipment,'step="0.01"')+field('of-subcontracts','مقاولو باطن','number',x.subcontracts,'step="0.01"')+field('of-overhead','مصاريف عامة/احتياطي','number',x.overhead,'step="0.01"')+'<div id="of-budget-sum" style="margin:8px 0;padding:10px;border-radius:8px;font-weight:700;line-height:1.9"></div><button type="button" id="of-budget-balance" class="h1077-btn alt" style="margin-bottom:10px;display:none">⚖️ موازنة تلقائية: ضع غير الموزّع في الاحتياطي</button>'+textf('of-notes','ملاحظات الميزانية',x.notes);}
  else return;
  if(type==='po'||type==='claim')f+=selectf('of-vat-recovery','استرجاع ضريبة المصروف','<option value="">— اختر —</option><option value="yes" '+(x.vatRecoverable===true?'selected':'')+'>نعم</option><option value="no" '+(x.vatRecoverable===false?'selected':'')+'>لا</option>');
- document.getElementById('ops-modal-title').textContent=title;document.getElementById('ops-modal-body').innerHTML='<div class="ops-form">'+f+'</div>';document.getElementById('ops-modal').classList.add('show');if(type==='po')setTimeout(()=>{try{poItemsRecalc();}catch(_){}},0);};
+ document.getElementById('ops-modal-title').textContent=title;document.getElementById('ops-modal-body').innerHTML='<div class="ops-form">'+f+'</div>';document.getElementById('ops-modal').classList.add('show');if(type==='po')setTimeout(()=>{try{poItemsRecalc();}catch(_){}},0);if(type==='budget')setTimeout(()=>{try{window.budgetRecalc(true);}catch(_){}},0);};
+// ملخّص حي لميزانية المشروع: يوضّح الفرق بين الإجمالي ومجموع البنود، مع زر موازنة
+window.budgetRecalc=function(wire){
+ const g=id=>document.getElementById(id);
+ const n=id=>{const v=parseFloat((g(id)||{}).value);return isFinite(v)?v:0;};
+ const items=['of-materials','of-labor','of-equipment','of-subcontracts','of-overhead'];
+ const total=n('of-total'),sum=items.reduce((s,id)=>s+n(id),0),gap=Math.round((total-sum)*100)/100;
+ const fmt=v=>v.toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:2});
+ const box=g('of-budget-sum'),bal=g('of-budget-balance');
+ if(box){const ok=Math.abs(gap)<=0.01;
+  box.style.background=ok?'#DCFCE7':'#FEF3C7';box.style.color=ok?'#166534':'#92400E';box.style.border='1px solid '+(ok?'#86EFAC':'#FCD34D');
+  box.innerHTML='مجموع البنود: <b>'+fmt(sum)+'</b> من إجمالي <b>'+fmt(total)+'</b> ر.س'
+   +(ok?' — <b>متوازنة ✓</b><br><span style="font-weight:600">ستختفي ملاحظة «توزيع البنود» بعد الحفظ.</span>'
+        :(gap>0?'<br>غير موزّع: <b>'+fmt(gap)+'</b> ر.س — وزّعه على البنود أو اضغط زر الموازنة.'
+               :'<br>البنود تتجاوز الإجمالي بـ <b>'+fmt(Math.abs(gap))+'</b> ر.س — صحّح الإجمالي أو البنود.'));}
+ if(bal){bal.style.display=gap>0.01?'':'none';
+  if(wire){
+   items.concat(['of-total']).forEach(id=>{const el=g(id);if(el&&!el._budgetWired){el._budgetWired=1;el.addEventListener('input',()=>window.budgetRecalc(false));}});
+   bal.onclick=()=>{const oh=g('of-overhead');if(oh){oh.value=(n('of-overhead')+gap).toFixed(2);window.budgetRecalc(false);}};
+  }
+ }
+};
 window.opsCloseModal=function(){document.getElementById('ops-modal').classList.remove('show');window._opsEdit=null;};
 // طباعة أمر الشراء موقّعاً ومختوماً (هوية هدف التنمية)
 window.opsPrintPO=function(id,docTitle){

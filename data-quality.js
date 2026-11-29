@@ -91,7 +91,7 @@ window.getDataQualityIssues=function(){
  });
  (window.opsData?.budgets||[]).forEach(b=>{
   const sum=['materials','labor','equipment','subcontracts','overhead'].reduce((s,k)=>s+toNum(b[k]),0),gap=toNum(b.total)-sum;
-  if(Math.abs(gap)>.01)add('budget','ميزانية تحتاج توزيع البنود',(projName(b.projectId)||'مشروع')+': الإجمالي '+money(b.total)+'، البنود '+money(sum)+'، الفرق '+money(gap)+' ر.س.',{budgetId:b.id,projectId:b.projectId});
+  if(Math.abs(gap)>.01)add('budget','ميزانية تحتاج توزيع البنود',(projName(b.projectId)||'مشروع')+': الإجمالي '+money(b.total)+'، مجموع البنود '+money(sum)+'، غير موزّع '+money(gap)+' ر.س. (الميزانية محفوظة — هذه ليست مشكلة حفظ؛ وزّع الفرق على البنود أو ضعه في الاحتياطي لتختفي الملاحظة.)',{budgetId:b.id,projectId:b.projectId});
  });
  const names=new Map();projs.forEach(p=>{const key=norm(p.code||p.name);if(!key)return;if(!names.has(key))names.set(key,[]);names.get(key).push(p);});
  for(const group of names.values())if(group.length>1)add('projectDuplicate','مشاريع متشابهة','راجع السجلات: '+group.map(p=>p.name).join('، ')+' قبل إنشاء مشروع آخر.',{ackKey:'projdup:'+_idSig(group),ackSig:_idSig(group)});
