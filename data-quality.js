@@ -136,7 +136,18 @@ window.openDataQualityReview=function(){
    if(issue.kind==='empty'&&issue.invoiceId)row.append(button('🗑️ حذف الفاتورة الفارغة',()=>_dqDeleteInvoice(issue.invoiceId)));
   if(issue.kind==='duplicate')row.append(button('مقارنة النسخ',()=>{close();openDupCheck();}));
   if(issue.orphanId)row.append(button('تصحيح ربط المجموعة',()=>openOrphanAssignment(issue.orphanId)));
-  if(issue.accounting)row.append(button('مراجعة الترحيل',()=>{close();goTab('acc');}));
+  if(issue.accounting){
+   row.append(button('ترحيل الآن',async()=>{
+    if(typeof genInvJournals!=='function')return toast('تعذر الترحيل في هذه الشاشة','er');
+    if(!await confirm2({title:'ترحيل القيد المحاسبي',msg:'سيتم إنشاء القيود المحاسبية لكل المشتريات/الفواتير غير المرحّلة (ومنها هذه الملاحظة)، وتختفي الملاحظة بعد الترحيل. متابعة؟',ok:'ترحيل'}))return;
+    let n=0;try{n=genInvJournals();}catch(_){return toast('تعذّر الترحيل؛ راجع شاشة المحاسبة','er');}
+    if(typeof renderDB==='function')try{renderDB();}catch(_){}
+    if(typeof renderList==='function')try{renderList();}catch(_){}
+    toast(n?('تم ترحيل '+n+' قيد محاسبي ✓ — راجع دفتر اليومية'):'لم تُنشأ قيود جديدة؛ قد تكون مرحّلة مسبقًا أو في فترة مقفلة — راجع شاشة المحاسبة','ok');
+    openDataQualityReview();
+   }));
+   row.append(button('فتح شاشة المحاسبة',()=>{close();goTab('acc');}));
+  }
   if(issue.purchaseId)row.append(button(issue.payment?'توثيق السداد السابق':'مراجعة الشراء',()=>{close();if(issue.payment)openBuyPayment(issue.purchaseId);else dqFocusAfter(issue.kind,()=>opsOpen('purchase',issue.purchaseId));}));
   if(issue.budgetId)row.append(button('توزيع الميزانية',()=>{close();opsOpen('budget',issue.budgetId,issue.projectId);}));
   else if(issue.projectId)row.append(button('مراجعة المشروع',()=>{close();curProjId=issue.projectId;editProj();}));
