@@ -47,6 +47,10 @@ window._dqDeleteInvoice=async function(id){
  openDataQualityReview();
 };
 const norm=s=>String(s||'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/مشروع/g,'').replace(/\s+/g,'').trim();
+// توقيع مبني على معرّفات السجلات؛ يتغيّر إذا أضيف/حُذف سجل أو تبدّلت المجموعة فتعود الملاحظة
+const _idSig=arr=>(arr||[]).map(x=>(x&&x.id!=null?x.id:x)).map(String).sort().join(',');
+// قراءة سجل «روجعت» المتزامن من الإعدادات (آمن إن لم تكن sett جاهزة)
+window._dqAcks=function(){try{return (typeof sett==='object'&&sett&&sett.dqAcks)?sett.dqAcks:{};}catch(_){return {};}};
 window.getDataQualityIssues=function(){
  const issues=[],add=(kind,title,detail,ref)=>issues.push({kind,title,detail,...ref});
  const invoices=invs.filter(active),orders=(window.opsData?.purchaseOrders||[]).filter(active);
@@ -54,19 +58,19 @@ window.getDataQualityIssues=function(){
  invoices.forEach(i=>{
   if(i.projectId&&!hasKnownProject(i)){if(!orphanGroups.has(i.projectId))orphanGroups.set(i.projectId,[]);orphanGroups.get(i.projectId).push(i);}
   if(invoiceMoneyIssue(i))add('amount','مبالغ فاتورة تحتاج مراجعة','رقم '+i.number+': الإجمالي '+money(i.total)+'، الصافي '+money(i.subtotal)+'، الضريبة '+money(i.vat),{invoiceId:i.id});
-  if(i.date>_todayStr())add('future','تاريخ فاتورة مستقبلي','رقم '+i.number+' بتاريخ '+i.date+'؛ تحقق من المستند.',{invoiceId:i.id});
-  if(i.type==='revenue'&&!hasKnownProject(i)&&projs.some(p=>norm(p.name).length>3&&norm(i.notes).includes(norm(p.name))))add('revenue','إيراد عام يشير إلى مشروع','رقم '+i.number+' بمبلغ '+money(i.total)+'؛ راجع هل هو إيراد إضافي أم دفعة من عقد قائم قبل احتسابه مرتين.',{invoiceId:i.id});
+  if(i.date>_todayStr())add('future','تاريخ فاتورة مستقبلي','رقم '+i.number+' بتاريخ '+i.date+'؛ تحقق من المستند.',{invoiceId:i.id,ackKey:'future:'+i.id,ackSig:String(i.date)});
+  if(i.type==='revenue'&&!hasKnownProject(i)&&projs.some(p=>norm(p.name).length>3&&norm(i.notes).includes(norm(p.name))))add('revenue','إيراد عام يشير إلى مشروع','رقم '+i.number+' بمبلغ '+money(i.total)+'؛ راجع هل هو إيراد إضافي أم دفعة من عقد قائم قبل احتسابه مرتين.',{invoiceId:i.id,ackKey:'revenue:'+i.id,ackSig:String(i.total)});
   // فحوص إضافية
   if(toNum(i.subtotal)===0&&toNum(i.total)===0)add('empty','فاتورة فارغة بقيمة صفر','رقم '+i.number+'؛ سجل بلا مبلغ، راجعه أو احذفه.',{invoiceId:i.id});
   else if(!invoiceMoneyIssue(i)){const r=toNum(i.vatRate),ex=Math.round(toNum(i.subtotal)*r/100*100),gv=Math.round(toNum(i.vat)*100);if(r>0&&Math.abs(ex-gv)>2)add('vatrate','ضريبة لا تطابق النسبة','رقم '+i.number+': صافي '+money(i.subtotal)+' بنسبة '+r+'٪ تتوقع ضريبة '+money(toNum(i.subtotal)*r/100)+'، والمسجّل '+money(i.vat)+'؛ حدّد الضريبة أو اجعل النسبة صفرًا.',{invoiceId:i.id});}
   if(['subtotal','vat','total'].some(f=>Math.abs(Math.round(toNum(i[f])*100)-toNum(i[f])*100)>1e-6))add('precision','رقم يتجاوز منزلتين عشريتين','رقم '+i.number+': صافي '+i.subtotal+'، ضريبة '+i.vat+'، إجمالي '+i.total+'؛ يجب التقريب للهللة.',{invoiceId:i.id});
  });
  const unlinked=invoices.filter(i=>!i.projectId&&(i.type==='purchase'||i.type==='expense'));
- if(unlinked.length)add('unlinked','فواتير بلا مشروع للمراجعة',unlinked.length+' فاتورة بإجمالي '+money(unlinked.reduce((s,i)=>s+toNum(i.total),0))+' ر.س؛ تأكّد أنها مصروفات عامة لا تخص مشروعًا بعينه.',{});
+ if(unlinked.length)add('unlinked','فواتير بلا مشروع للمراجعة',unlinked.length+' فاتورة بإجمالي '+money(unlinked.reduce((s,i)=>s+toNum(i.total),0))+' ر.س؛ تأكّد أنها مصروفات عامة لا تخص مشروعًا بعينه.',{ackKey:'unlinked',ackSig:_idSig(unlinked)});
  const vatOnlyList=invoices.filter(i=>i.vatOnly===true);
- if(vatOnlyList.length)add('vatonly','فواتير «استرجاع ضريبة فقط» — للمراجعة',vatOnlyList.length+' فاتورة مُستبعدة من تكلفة المؤسسة مع استرجاع ضريبتها بإجمالي '+money(vatOnlyList.reduce((s,i)=>s+toNum(i.total),0))+' ر.س؛ تأكّد أنها فعلاً ليست مصروف مؤسسة وليست وسيلة لتضخيم الربح.',{});
+ if(vatOnlyList.length)add('vatonly','فواتير «استرجاع ضريبة فقط» — للمراجعة',vatOnlyList.length+' فاتورة مُستبعدة من تكلفة المؤسسة مع استرجاع ضريبتها بإجمالي '+money(vatOnlyList.reduce((s,i)=>s+toNum(i.total),0))+' ر.س؛ تأكّد أنها فعلاً ليست مصروف مؤسسة وليست وسيلة لتضخيم الربح.',{ackKey:'vatonly',ackSig:_idSig(vatOnlyList)});
  for(const [id,rows] of orphanGroups)add('orphan','فواتير مرتبطة بمشروع غير موجود',rows.length+' فاتورة، إجمالي '+money(rows.reduce((s,i)=>s+toNum(i.total),0))+' ر.س. مصروفاتها مدرجة في الرئيسية ضمن غير الموزع حتى تصحيح الربط.',{orphanId:id});
- findDupInvoices().forEach(g=>add('duplicate','فواتير متشابهة تحتاج مراجعة','رقم '+g[0].number+' — '+g.length+' نسخ بمبلغ '+money(g[0].total)+' للنسخة. لا تُحذف تلقائيًا.',{}));
+ findDupInvoices().forEach(g=>add('duplicate','فواتير متشابهة تحتاج مراجعة','رقم '+g[0].number+' — '+g.length+' نسخ بمبلغ '+money(g[0].total)+' للنسخة. لا تُحذف تلقائيًا.',{ackKey:'dup:'+(g[0].number||'')+':'+_idSig(g),ackSig:_idSig(g)}));
  orders.forEach(o=>{
   const label=o.number||o.supplierName||'شراء بدون رقم';
   if(toNum(o.paid)>toNum(o.total)+.005)add('overpaid','سداد يتجاوز إجمالي الشراء',label+': المسدد '+money(o.paid)+'، الإجمالي '+money(o.total)+'، الفرق '+money(toNum(o.paid)-toNum(o.total))+'. لم يُعدّل المبلغ تلقائيًا.',{purchaseId:o.id});
@@ -79,7 +83,7 @@ window.getDataQualityIssues=function(){
   if(approved&&Number.isFinite(Number(approved.expectedProjectCostGross))){const actual=projPL(p.id).cost,expected=Number(approved.expectedProjectCostGross);if(Math.abs(actual-expected)>.02)add('approvedExpense','مصروفات تغيرت بعد الاعتماد',p.name+': المعتمد على المشروع '+money(expected)+'، المسجل الآن '+money(actual)+' ر.س. راجع الإضافات أو حدّث الاعتماد من المستندات.',{projectId:p.id});}
   // كشف ازدواج التحصيل: التحصيل يُجمع من دفعة يدوية + فواتير إيراد + مستخلصات عميل بلا منع ازدواج
   {const _manual=toNum(p.paidAmount),_revInv=invs.filter(i=>i.projectId===p.id&&i.type==='revenue'&&i.status!=='cancelled').reduce((s,i)=>s+toNum(i.total),0),_clmPaid=(window.opsData?.claims||[]).filter(c=>c.projectId===p.id&&c.partyType==='client'&&c.status!=='cancelled').reduce((s,c)=>s+toNum(c.paid),0),_n=(_manual>0?1:0)+(_revInv>0?1:0)+(_clmPaid>0?1:0);
-  if(_n>1)add('collectdup','تحصيل من مصادر متعددة — راجع الازدواج',p.name+': دفعة يدوية '+money(_manual)+' + فواتير إيراد '+money(_revInv)+(_clmPaid>0?' + مستخلصات عميل '+money(_clmPaid):'')+'. تأكّد أن نفس المبلغ غير مُدخل أكثر من مرة.',{projectId:p.id});}
+  if(_n>1)add('collectdup','تحصيل من مصادر متعددة — راجع الازدواج',p.name+': دفعة يدوية '+money(_manual)+' + فواتير إيراد '+money(_revInv)+(_clmPaid>0?' + مستخلصات عميل '+money(_clmPaid):'')+'. تأكّد أن نفس المبلغ غير مُدخل أكثر من مرة.',{projectId:p.id,ackKey:'collectdup:'+p.id,ackSig:_manual+'|'+_revInv+'|'+_clmPaid});}
   const design=p.approvedDesignReconciliation;
   if(design&&Number.isFinite(Number(design.approvedTotalGross))){const actual=toNum(projPL(p.id).byCat.design),expected=Number(design.approvedTotalGross);if(Math.abs(actual-expected)>.02)add('approvedDesign','التصميم يختلف عن الإجمالي المعتمد',p.name+': التصميم المعتمد '+money(expected)+'، المسجل الآن '+money(actual)+' ر.س.',{projectId:p.id});}
   if(toNum(p.siteExpensesTotal)>0&&!p.siteExpensesDate)add('costdate','مصروفات مجمّعة دون تاريخ',p.name+' — '+money(p.siteExpensesTotal)+' ر.س. التقارير السنوية أولية حتى توثيق التاريخ.',{projectId:p.id});
@@ -90,8 +94,9 @@ window.getDataQualityIssues=function(){
   if(Math.abs(gap)>.01)add('budget','ميزانية تحتاج توزيع البنود',(projName(b.projectId)||'مشروع')+': الإجمالي '+money(b.total)+'، البنود '+money(sum)+'، الفرق '+money(gap)+' ر.س.',{budgetId:b.id,projectId:b.projectId});
  });
  const names=new Map();projs.forEach(p=>{const key=norm(p.code||p.name);if(!key)return;if(!names.has(key))names.set(key,[]);names.get(key).push(p);});
- for(const group of names.values())if(group.length>1)add('projectDuplicate','مشاريع متشابهة','راجع السجلات: '+group.map(p=>p.name).join('، ')+' قبل إنشاء مشروع آخر.',{});
- return issues;
+ for(const group of names.values())if(group.length>1)add('projectDuplicate','مشاريع متشابهة','راجع السجلات: '+group.map(p=>p.name).join('، ')+' قبل إنشاء مشروع آخر.',{ackKey:'projdup:'+_idSig(group),ackSig:_idSig(group)});
+ const _acks=window._dqAcks();
+ return issues.filter(it=>!(it.ackKey&&_acks[it.ackKey]===it.ackSig));
 };
 window.getDataQualitySummary=function(issues=getDataQualityIssues()){
  const groups=[
@@ -111,6 +116,22 @@ window.renderDataQualityStatus=function(){
  if(!box){box=document.createElement('button');box.type='button';box.id='data-quality-status';box.style.cssText='width:100%;text-align:right;direction:rtl;background:#fff7ed;border:1px solid #fdba74;border-radius:12px;padding:12px;margin-bottom:12px;color:#9a3412;font:inherit;cursor:pointer;line-height:1.8';box.onclick=()=>openDataQualityReview();hero.before(box);}
  const summary=getDataQualitySummary();box.hidden=!summary.total;
  box.textContent='⚠️ '+summary.total+' ملاحظة للمراجعة: '+summary.groups.map(g=>g.issues.length+' — '+g.title).join('؛ ')+'. اضغط للتفاصيل.';
+};
+// إخفاء ملاحظة تحذيرية بعد مراجعتها (تُخزَّن بتوقيع يتزامن سحابيًا؛ تعود تلقائيًا لو تغيّرت المبالغ)
+window._dqAck=async function(issue){
+ if(!issue||!issue.ackKey)return;
+ if(!await confirm2({title:'تمت المراجعة',msg:'هذه ملاحظة تنبيه وليست خطأً مؤكّدًا. بإخفائها تؤكّد أنك راجعت السجل وأنه سليم.<br><span style="font-size:11px;color:#6B7280">تظهر الملاحظة من جديد تلقائيًا إذا تغيّرت المبالغ أو السجلات المعنية بها.</span>',ok:'إخفاء الملاحظة'}))return;
+ try{
+  if(typeof sett!=='object'||!sett)return toast('تعذّر حفظ حالة المراجعة','er');
+  if(!sett.dqAcks)sett.dqAcks={};
+  sett.dqAcks[issue.ackKey]=issue.ackSig;
+  if(typeof svS==='function')await svS();
+  if(typeof cloudPush==='function')try{cloudPush('settings','main',sett);}catch(_){}
+ }catch(_){return toast('تعذّر حفظ حالة المراجعة','er');}
+ if(typeof logEvent==='function')try{logEvent('إخفاء ملاحظة بعد المراجعة',issue.kind+' — '+issue.title);}catch(_){}
+ if(typeof renderDB==='function')try{renderDB();}catch(_){}
+ toast('تم إخفاء الملاحظة بعد مراجعتها ✓','ok');
+ openDataQualityReview();
 };
 window.openDataQualityReview=function(){
  document.getElementById('data-quality-review')?.remove();
@@ -151,6 +172,7 @@ window.openDataQualityReview=function(){
   if(issue.purchaseId)row.append(button(issue.payment?'توثيق السداد السابق':'مراجعة الشراء',()=>{close();if(issue.payment)openBuyPayment(issue.purchaseId);else dqFocusAfter(issue.kind,()=>opsOpen('purchase',issue.purchaseId));}));
   if(issue.budgetId)row.append(button('توزيع الميزانية',()=>{close();opsOpen('budget',issue.budgetId,issue.projectId);}));
   else if(issue.projectId)row.append(button('مراجعة المشروع',()=>{close();curProjId=issue.projectId;editProj();}));
+  if(issue.ackKey){const ab=button('تمت المراجعة ✓ — إخفاء',()=>_dqAck(issue));ab.style.background='#065f46';ab.style.color='#fff';row.append(ab);}
   panel.append(row);
  });
  });
