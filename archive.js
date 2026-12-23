@@ -716,6 +716,13 @@ function renderDetail(id){
    h+='<div style="font-size:9.5px;color:var(--t3);margin-bottom:6px">* تفصيل الضريبة محسوب تقديريًا من الإجمالي (نسبة 15%).</div>';
  }
  if(d.notes)h+='<div style="font-size:11.5px;color:var(--t2);font-style:italic;margin:4px 0">📝 '+_esc(d.notes)+'</div>';
+ // نقل إلى تصنيف آخر (للمستندات المؤرشفة فقط)
+ if(d.source==='archive'){
+   const opts=ARCHIVE_CATS.map(x=>'<option value="'+x.id+'"'+(x.id===d.cat?' selected':'')+'>'+x.icon+' '+_esc(x.name)+'</option>').join('');
+   h+='<div style="margin-top:12px;background:#F0F9FF;border:1px solid #BAE6FD;border-radius:9px;padding:10px 12px">'+
+      '<div style="font-size:10.5px;color:#0369A1;font-weight:700;margin-bottom:5px">📂 نقل المستند إلى تصنيف آخر</div>'+
+      '<select onchange="window.Archive.moveDoc(\''+d.id+'\',this.value)" style="width:100%;padding:8px;border:1px solid var(--bd);border-radius:8px;font-family:Cairo,sans-serif;font-size:12px">'+opts+'</select></div>';
+ }
  // اسم الملف الموحّد
  h+='<div style="margin-top:12px;background:#F8FAFC;border:1px dashed var(--bd);border-radius:9px;padding:10px 12px">';
  h+='<div style="font-size:10px;color:var(--t2);font-weight:600;margin-bottom:3px">اسم الملف الموحّد المقترح (التاريخ_النوع_الجهة_الرقم)</div>';
@@ -825,6 +832,15 @@ function _back(){_view.cat=null;_view.q='';render();}
 function _mode(m){_view.mode=m;_view.cat=null;_view.q='';_detailId=null;render();}
 function openDetail(id){_detailId=id;render();}
 function closeDetail(){_detailId=null;render();}
+function moveDoc(id,newCat){
+ if(!CAT_BY_ID[newCat])return;
+ const docs=loadDocs(); const d=docs.find(x=>x.id===id); if(!d)return;
+ if(d.cat===newCat)return;
+ const from=catName(d.cat);
+ d.cat=newCat; d.updatedAt=Date.now(); saveDocs(docs);
+ _toast('📂 نُقل إلى: '+catName(newCat)+' (كان: '+from+')','ok');
+ render(); cloudSync();
+}
 function toggleCmp(id){const i=_cmp.indexOf(id);if(i>=0)_cmp.splice(i,1);else _cmp.push(id);render();}
 function copyStd(id){const d=aggregate().find(x=>x.id===id);if(!d)return;const name=stdFilename(d);const done=()=>_toast('📋 نُسخ: '+name,'ok');try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(name).then(done,done);else{const ta=document.createElement('textarea');ta.value=name;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(_){}document.body.removeChild(ta);done();}}catch(_){ _toast(name,'ok'); }}
 
@@ -842,6 +858,6 @@ window.Archive={ ARCHIVE_CATS, CAT_BY_ID, stats, fileHash, nextNumber, aggregate
   render, openAdd, closeAdd, save, view, download, del, _onSearch, _openCat, _back,
   connectOneDrive, disconnectOneDrive,
   openBulk, closeBulk, saveBulk, _bulkSet, _bulkDrop,
-  _mode, openDetail, closeDetail, toggleCmp, copyStd, uploadMissing };
+  _mode, openDetail, closeDetail, toggleCmp, copyStd, uploadMissing, moveDoc };
 window.renderArchive=render;
 })();
