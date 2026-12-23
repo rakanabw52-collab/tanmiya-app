@@ -345,28 +345,32 @@ async function readFileText(blob,mime,fileName){
  }catch(_){return '';}
  return '';
 }
-/* تصنيف تلقائي إلى أحد تصنيفات الأرشيف */
+/* تصنيف تلقائي: اسم الملف أولًا (الأدقّ) ثم النص المستخرج، بكلمات دقيقة ومرتّبة */
+const _CLASSIFY_RULES=[
+ ['claim',    ['مستخلص','payment certificate','interim payment','طلب صرف','دفعة مستحقة','ipc']],
+ ['po',       ['أمر شراء','امر شراء','طلب شراء','purchase order']],
+ ['sup_quote',['عرض سعر','عرض أسعار','عرض اسعار','عرض فني','عرض مالي','quotation','quote']],
+ ['expense',  ['منصرفات','مصروفات','مصاريف','مصروف','نثريات','إيصال','ايصال','سند صرف','بون صرف','receipt','expense','petty']],
+ ['transfer', ['حوالة','حواله','تحويل بنكي','bank transfer','سند قبض','إشعار دائن','إشعار مدين','iban','swift']],
+ ['coc',      ['شهادة إنجاز','شهادة انجاز','شهادة استلام','محضر استلام','استلام ابتدائي','استلام نهائي','completion certificate','handover']],
+ ['inspection',['تقرير فحص','فحص عينات','اختبار','كسر عينات','test report','laboratory','مختبر','تربة','خرسانة','مطابقة']],
+ ['drawings', ['مخطط','مخططات','drawing','as-built','as built','shop drawing','جدول كميات','boq','bill of quantities']],
+ ['contract', ['عقد','اتفاقية','اتفاقيه','ملحق عقد','أمر عمل','امر عمل','contract','agreement','annex']],
+ ['letters',  ['خطاب','مراسلة','مراسله','محضر اجتماع','تعميم','مذكرة','letter','meeting minutes']],
+ ['tax',      ['زكاة','zakat','إقرار ضريبي','vat return','شهادة ضريبية','هيئة الزكاة','zatca']],
+ ['prequal',  ['سجل تجاري','commercial registration','تأهيل','شهادة تصنيف','تصنيف المقاولين','غرفة تجارية','prequalification']],
+ ['official', ['رخصة','تصريح','license','permit','بلدية','municipality','تفويض','وكالة']],
+ ['equipment',['معدة','معده','آلية','اليه','equipment','مركبة','فحص دوري','استمارة']],
+ ['sinv',     ['فاتورة مبيعات','فاتورة صادرة','sales invoice']],
+ ['pinv',     ['فاتورة ضريبية','tax invoice','ضريبة القيمة المضافة','فاتورة','فاتوره','invoice']],
+ ['photos',   ['صور الموقع','صورة الموقع','site photo','jobsite photo']]
+];
+function _match(s){ for(const [cat,kws] of _CLASSIFY_RULES){ if(kws.some(k=>s.includes(k)))return cat; } return ''; }
 function classify(fileName,text){
- const s=((fileName||'')+' '+(text||'')).toLowerCase();
- const has=(...kw)=>kw.some(k=>s.includes(k));
- if(has('أمر شراء','امر شراء','purchase order','p.o','po no'))return 'po';
- if(has('عرض سعر','عرض أسعار','عرض اسعار','quotation','quote','عرض فني','عرض مالي'))return 'sup_quote';
- if(has('مستخلص','payment certificate','interim payment','ipc'))return 'claim';
- if(has('فاتورة ضريبية','tax invoice','فاتوره','ضريبة القيمة المضافة','invoice'))return 'pinv';
- if(has('عقد','contract','اتفاقية','اتفاقيه','agreement'))return 'contract';
- if(has('حوالة','حواله','تحويل بنكي','bank transfer','سند قبض','سند صرف','payment voucher','receipt voucher','iban'))return 'transfer';
- if(has('شهادة إنجاز','شهادة انجاز','شهادة استلام','completion certificate','handover','محضر استلام'))return 'coc';
- if(has('تقرير فحص','فحص','اختبار','test report','laboratory','مختبر','تربة','خرسانة'))return 'inspection';
- if(has('مخطط','drawing','as-built','shop drawing','جدول كميات','boq','bill of quantities'))return 'drawings';
- if(has('خطاب','مراسلة','مراسله','letter','محضر اجتماع','meeting minutes','تعميم'))return 'letters';
- if(has('زكاة','zakat','إقرار ضريبي','vat return','شهادة ضريبية','zatca','هيئة الزكاة'))return 'tax';
- if(has('سجل تجاري','commercial registration','تأهيل','prequalification','شهادة تصنيف','تصنيف المقاولين'))return 'prequal';
- if(has('رخصة','تصريح','license','permit','بلدية','municipality'))return 'official';
- if(has('إيصال','ايصال','receipt','مصروف','بون صرف','expense'))return 'expense';
- if(has('معدة','معده','آلية','اليه','equipment','vehicle','لوحة سيارة'))return 'equipment';
- const g=(window.guessProjDocType?window.guessProjDocType(fileName,''):'other');
- const map={extract:'claim',contract:'contract',guarantee:'official',drawing:'drawings',cert:'coc',lab:'inspection',corr:'letters',photo:'photos',excel:'other',other:'incoming'};
- return map[g]||'incoming';
+ const fn=String(fileName||'').toLowerCase();
+ const tx=String(text||'').toLowerCase();
+ // 1) اسم الملف (الأدقّ) 2) النص المستخرج 3) افتراضي: واردة
+ return _match(fn) || _match(tx) || 'incoming';
 }
 function guessSupplier(text){
  if(!text)return '';
