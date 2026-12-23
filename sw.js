@@ -1,10 +1,10 @@
-// Service Worker - نظام هدف التنمية (إصدار 1180 - تحديث)
-const CACHE_NAME = 'hadaf-1180';
+// Service Worker - نظام هدف التنمية (إصدار 1181 - تحديث)
+const CACHE_NAME = 'hadaf-1181';
 const ASSETS = [
   './','./index.html','./manifest.json',
   './icon-192.png','./icon-512.png','./apple-touch-icon.png','./brand-logo.png',
   './apple-touch-icon-120.png','./apple-touch-icon-152.png','./apple-touch-icon-167.png',
-  './purchase-classification.js','./purchase-classification-save.js','./invoice-allocations.js','./invoice-allocation-save.js','./invoice-vat-adjustments.js','./data-quality.js','./invoice-vat-review.js','./project-closeout.js','./purchase-payments.js','./ops.css','./ops.js','./integrate.js','./settings.js','./archive.js'
+  './purchase-classification.js','./purchase-classification-save.js','./invoice-allocations.js','./invoice-allocation-save.js','./invoice-vat-adjustments.js','./data-quality.js','./invoice-vat-review.js','./project-closeout.js','./purchase-payments.js','./ops.css','./ops.js','./integrate.js','./settings.js','./archive.js','./onedrive.js'
 ];
 
 self.addEventListener('install',e=>e.waitUntil(
@@ -46,6 +46,8 @@ self.addEventListener('fetch',e=>{
   const url=e.request.url;
   if(!url.startsWith('http'))return;
   if(url.includes('api.anthropic.com')||url.includes('supabase.co')||url.includes('supabase.in'))return;
+  // OneDrive/Microsoft: لا نعترض أو نخزّن طلبات المصادقة أو محتوى الملفات الخاص
+  if(url.includes('graph.microsoft.com')||url.includes('login.microsoftonline.com')||url.includes('login.live.com')||url.includes('msftauth.net')||url.includes('sharepoint.com')||url.includes('onedrive.live.com')||url.includes('.sharepointonline.com'))return;
   // روابط فحص التحديث (?_u=…) فريدة في كل مرة؛ عدم تجاهلها كان يخزّن نسخة index.html
   // بمفتاح مختلف في كل فحص فيتضخّم الكاش بلا حدود حتى يمتلئ ويُطرد تخزين الموقع (ومعه المرفقات).
   if(url.includes('_u=')){e.respondWith(fetch(e.request,{cache:'no-store'}));return;}
@@ -71,4 +73,4 @@ self.addEventListener('fetch',e=>{
 });
 
 self.addEventListener('message',e=>{if(e.data?.type==='SKIP_WAITING')self.skipWaiting();});
-console.log('✓ هدف التنمية إصدار 1180 — تحديث إجباري + إعدادات مرتبة');
+console.log('✓ هدف التنمية إصدار 1181 — تحديث إجباري + إعدادات مرتبة');

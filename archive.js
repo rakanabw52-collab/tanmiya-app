@@ -164,9 +164,22 @@ function render(){
    '<div style="font-size:21px;font-weight:800;color:'+color+';margin:3px 0">'+val+'</div>'+
    '<div style="font-size:10.5px;color:var(--t2);font-weight:600">'+label+'</div></div>';
  let h='';
- // شريط الحالة + المزامنة
+ // شريط حالة OneDrive (تخزين الملفات)
+ const odAvail=!!(window.OneDrive&&window.OneDrive.available&&window.OneDrive.available());
+ const odOn=!!(window.OneDrive&&window.OneDrive.connected&&window.OneDrive.connected());
+ if(odOn){
+   h+='<div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:11.5px;color:#065F46;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+
+      '<span>☁️ OneDrive مرتبط — الملفات تُحفظ وتُفتح من كل أجهزتك</span>'+
+      '<span style="color:#047857;font-size:10.5px">('+_esc(window.OneDrive.accountName())+')</span>'+
+      '<button class="btn btn-o btn-sm" style="margin-right:auto;padding:4px 9px;font-size:10.5px" onclick="window.Archive.disconnectOneDrive()">فك الربط</button></div>';
+ }else{
+   h+='<div style="background:#FEF3C7;border:1px solid #FCD34D;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:11.5px;color:#92400E;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+
+      '<span>📂 اربط OneDrive ليُحفظ ملفك في حسابك ويُفتح من كل الأجهزة</span>'+
+      (odAvail?'<button class="btn btn-p btn-sm" style="margin-right:auto;padding:5px 11px;font-size:11px" onclick="window.Archive.connectOneDrive()">🔗 ربط OneDrive</button>':'<span style="margin-right:auto;color:#B45309;font-size:10.5px">… جاري تحميل أداة الربط</span>')+'</div>';
+ }
+ // شريط مزامنة السجلات
  const syncBadge=_cloudState==='synced'?'<span style="color:#15803D">☁️ السجلات متزامنة بين أجهزتك</span>':(_cloudState==='error'?'<span style="color:#B45309">📴 غير متزامن الآن (محلي)</span>':'<span style="color:#64748B">… جاري المزامنة</span>');
- h+='<div style="background:#F0F9FF;border:1px solid #BAE6FD;border-radius:10px;padding:9px 12px;margin-bottom:12px;font-size:11.5px;color:#0369A1;font-weight:600">'+syncBadge+' — سجلات المستندات (الاسم/التصنيف/المبلغ) تظهر على كل أجهزتك. أما <b>فتح الملف نفسه</b> فيكتمل على كل جهاز بعد ربط OneDrive (حساب الـ1 تيرا).</div>';
+ h+='<div style="background:#F0F9FF;border:1px solid #BAE6FD;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:11px;color:#0369A1;font-weight:600">'+syncBadge+' — سجلات المستندات تظهر على كل أجهزتك'+(odOn?'':'، وفتح الملف عبر الأجهزة يكتمل بعد ربط OneDrive')+'.</div>';
  // لوحة الإحصائيات
  h+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:9px;margin-bottom:14px">';
  h+=card('📚','إجمالي المستندات',s.total,'#2771ab');
@@ -283,7 +296,7 @@ function ensureModal(){
  '<label style="font-size:11.5px;font-weight:700">المشروع (اختياري)<select id="arc-proj" style="width:100%;padding:9px;border:1px solid var(--bd);border-radius:8px;font-family:Cairo,sans-serif;margin-top:3px">'+projOpts+'</select></label>'+
  '</div>'+
  '<label style="font-size:11.5px;font-weight:700">ملاحظات<textarea id="arc-notes" rows="2" style="width:100%;padding:9px;border:1px solid var(--bd);border-radius:8px;margin-top:3px;font-family:Cairo,sans-serif"></textarea></label>'+
- '<div style="font-size:10.5px;color:var(--t2);background:#F0F9FF;border:1px solid #BAE6FD;border-radius:7px;padding:7px 9px">🤖 عند اختيار الملف يقرأه النظام تلقائيًا ويعبّئ الحقول ويصنّفه — وتقدر تعدّل أي حقل يدويًا قبل الحفظ.</div>'+
+ '<div style="font-size:10.5px;color:var(--t2);background:#F0F9FF;border:1px solid #BAE6FD;border-radius:7px;padding:7px 9px">🤖 عند اختيار الملف يقرأه النظام تلقائيًا ويعبّئ الحقول ويصنّفه — وتقدر تعدّل أي حقل يدويًا. '+((window.OneDrive&&window.OneDrive.connected&&window.OneDrive.connected())?'☁️ سيُحفظ في OneDrive.':'📂 يُحفظ محليًا (اربط OneDrive للحفظ السحابي).')+'</div>'+
  '<label class="btn btn-o" style="text-align:center;cursor:pointer;padding:11px"><span id="arc-file-lbl">📎 اختر ملف (حد أقصى 10 ميجا)</span><input id="arc-file" type="file" style="display:none"></label>'+
  '<div id="arc-file-status" style="font-size:11.5px;text-align:center"></div>'+
  '</div>'+
@@ -414,19 +427,28 @@ async function save(){
  const title=document.getElementById('arc-title').value.trim();
  if(!title){document.getElementById('arc-title').focus();return _toast('اكتب اسم/وصف المستند','er');}
  if(!_pending||!_pending.blob)return _toast('اختر ملف أولاً','er');
+ const no=nextNumber(cat);
  const fileRef=(window._newFileRef?window._newFileRef():'f_'+Date.now()+'_'+Math.random().toString(36).slice(2,10));
  _toast('💾 جاري الحفظ...','ok');
+ // نسخة محلية (تخزين مؤقت سريع + احتياطي)
  try{ await window._filePut(fileRef,_pending.blob); }
- catch(e){ return _toast('فشل حفظ الملف: '+(e.message||'').slice(0,60),'er'); }
+ catch(e){ /* قد يكون التخزين المحلي ممتلئًا؛ نكمل إن توفّر OneDrive */ }
+ // رفع إلى OneDrive إن كان مرتبطًا (ليُفتح من كل الأجهزة)
+ let od=null;
+ if(window.OneDrive&&window.OneDrive.connected&&window.OneDrive.connected()){
+   try{ _toast('☁️ جاري الرفع إلى OneDrive...','ok'); od=await window.OneDrive.uploadFile(_pending.blob,no+' - '+_pending.name); }
+   catch(e){ _toast('تعذّر الرفع لـ OneDrive (حُفظ محليًا): '+(e.message||'').slice(0,50),'er'); }
+ }
  const doc={
    id:(window.uid?window.uid('doc'):'doc_'+Date.now()),
-   no:nextNumber(cat), cat, title,
+   no, cat, title,
    date:document.getElementById('arc-date').value||new Date().toISOString().slice(0,10),
    amount:(window.toNum?window.toNum(document.getElementById('arc-amt').value):parseFloat(document.getElementById('arc-amt').value)||0),
    supplier:document.getElementById('arc-supplier').value.trim(),
    project:document.getElementById('arc-proj').value||'',
    notes:document.getElementById('arc-notes').value.trim(),
    fileRef, fileMime:_pending.mime, fileName:_pending.name, fileSize:_pending.size,
+   oneDriveId:od?od.id:'', oneDriveName:od?od.name:'', webUrl:od?od.webUrl:'',
    hash:_pending.hash, status:'active', createdAt:Date.now(), updatedAt:Date.now()
  };
  const docs=loadDocs(); docs.unshift(doc);
@@ -436,21 +458,30 @@ async function save(){
  pushCloud().then(()=>render()); // مزامنة السجل للسحابة (أفضل جهد)
 }
 
+/* يجلب بايتات الملف: محليًا أولًا (سريع)، وإلا من OneDrive (عبر الأجهزة) */
+async function fetchBlob(d){
+ if(d.fileRef){ try{ const b=await window._fileGet(d.fileRef); if(b)return b; }catch(_){ } }
+ if(d.oneDriveId&&window.OneDrive){
+   if(!window.OneDrive.connected()){ _toast('🔐 سجّل دخول OneDrive لفتح الملف...','ok'); await window.OneDrive.signIn(); }
+   return await window.OneDrive.downloadFile(d.oneDriveId);
+ }
+ return null;
+}
 async function view(id){
- const d=aggregate().find(x=>x.id===id); if(!d||!d.fileRef)return _toast('الملف غير موجود','er');
+ const d=aggregate().find(x=>x.id===id); if(!d||(!d.fileRef&&!d.oneDriveId))return _toast('الملف غير موجود','er');
  _toast('⏳ جاري فتح الملف...','ok');
  try{
-   const blob=await window._fileGet(d.fileRef);
-   if(!blob)return _toast('الملف غير موجود على هذا الجهاز','er');
+   const blob=await fetchBlob(d);
+   if(!blob)return _toast('الملف غير متاح — اربط OneDrive لفتحه من هذا الجهاز','er');
    const url=URL.createObjectURL(blob); window.open(url,'_blank');
    setTimeout(()=>URL.revokeObjectURL(url),60000);
  }catch(e){_toast('تعذّر الفتح: '+(e.message||'').slice(0,50),'er');}
 }
 async function download(id){
- const d=aggregate().find(x=>x.id===id); if(!d||!d.fileRef)return _toast('الملف غير موجود','er');
+ const d=aggregate().find(x=>x.id===id); if(!d||(!d.fileRef&&!d.oneDriveId))return _toast('الملف غير موجود','er');
  try{
-   const blob=await window._fileGet(d.fileRef);
-   if(!blob)return _toast('الملف غير موجود على هذا الجهاز','er');
+   const blob=await fetchBlob(d);
+   if(!blob)return _toast('الملف غير متاح — اربط OneDrive لتنزيله','er');
    const url=URL.createObjectURL(blob); const a=document.createElement('a');
    a.href=url; a.download=d.fileName||d.title||'document'; document.body.appendChild(a); a.click();
    a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -473,7 +504,18 @@ function _onSearch(v){_view.q=v; if(_searchT)clearTimeout(_searchT); _searchT=se
 function _openCat(id){_view.cat=id;_view.q='';render();}
 function _back(){_view.cat=null;_view.q='';render();}
 
+async function connectOneDrive(){
+ if(!(window.OneDrive&&window.OneDrive.available&&window.OneDrive.available()))return _toast('أداة الربط لم تُحمّل بعد — أعد المحاولة بعد لحظات','er');
+ try{ _toast('🔐 افتح نافذة تسجيل الدخول...','ok'); await window.OneDrive.signIn(); _toast('✅ تم ربط OneDrive','ok'); render(); }
+ catch(e){ _toast('تعذّر الربط: '+(e.message||'').slice(0,60),'er'); }
+}
+async function disconnectOneDrive(){
+ try{ await window.OneDrive.signOut(); _toast('تم فك ربط OneDrive','ok'); }catch(_){ }
+ render();
+}
+
 window.Archive={ ARCHIVE_CATS, CAT_BY_ID, stats, fileHash, nextNumber, aggregate,
-  render, openAdd, closeAdd, save, view, download, del, _onSearch, _openCat, _back };
+  render, openAdd, closeAdd, save, view, download, del, _onSearch, _openCat, _back,
+  connectOneDrive, disconnectOneDrive };
 window.renderArchive=render;
 })();
