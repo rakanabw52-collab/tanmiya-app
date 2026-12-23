@@ -190,10 +190,11 @@ function render(){
  h+=card('⏰','عروض منتهية',s.qExp,'#B45309',s.qExp>0);
  if(s.dups>0)h+=card('♻️','تكرارات محتملة',s.dups,'#DC2626',true);
  h+='</div>';
- // بحث
- h+='<div style="display:flex;gap:8px;margin-bottom:12px">';
- h+='<input id="arc-search" type="search" placeholder="🔍 ابحث في كل المستندات (الاسم/المورد/الرقم/الملاحظات)..." value="'+_esc(_view.q)+'" oninput="window.Archive._onSearch(this.value)" style="flex:1;padding:10px 12px;border:1px solid var(--bd);border-radius:10px;font-family:Cairo,sans-serif;font-size:12.5px">';
+ // بحث + أزرار الإضافة
+ h+='<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">';
+ h+='<input id="arc-search" type="search" placeholder="🔍 ابحث في كل المستندات (الاسم/المورد/الرقم/الملاحظات)..." value="'+_esc(_view.q)+'" oninput="window.Archive._onSearch(this.value)" style="flex:1;min-width:160px;padding:10px 12px;border:1px solid var(--bd);border-radius:10px;font-family:Cairo,sans-serif;font-size:12.5px">';
  h+='<button class="btn btn-p btn-sm" onclick="window.Archive.openAdd()" style="white-space:nowrap">➕ إضافة مستند</button>';
+ h+='<button class="btn btn-s btn-sm" onclick="window.Archive.openBulk()" style="white-space:nowrap">📥 رفع متعدد</button>';
  h+='</div>';
  if(_view.q){ h+=renderResults(_view.q); }
  else if(_view.cat){ h+=renderCat(_view.cat); }
@@ -498,6 +499,126 @@ async function del(id){
  pushCloud().then(()=>render());
 }
 
+/* ================= الرفع المتعدد (حتى 50 ملف دفعة واحدة) ================= */
+let _bulk=[]; let _bulkSaving=false;
+function ensureBulkModal(){
+ if(document.getElementById('arc-bulk-mb'))return;
+ const mb=document.createElement('div');
+ mb.id='arc-bulk-mb'; mb.className='mb';
+ mb.setAttribute('onclick','if(event.target===this)window.Archive.closeBulk()');
+ mb.innerHTML=
+ '<div class="md" style="max-width:560px">'+
+ '<div class="md-hdr"><div class="md-ttl">📥 رفع وأرشفة متعددة</div><button class="md-cl" onclick="window.Archive.closeBulk()">✕</button></div>'+
+ '<div id="arc-bulk-head" style="font-size:11.5px;color:var(--t2);margin-bottom:8px"></div>'+
+ '<div id="arc-bulk-list" style="max-height:52vh;overflow:auto"></div>'+
+ '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn btn-o" style="flex:1" onclick="window.Archive.closeBulk()">إغلاق</button><button class="btn btn-p" style="flex:2" id="arc-bulk-save" onclick="window.Archive.saveBulk()">💾 حفظ الكل</button></div>'+
+ '</div>';
+ document.body.appendChild(mb);
+ const inp=document.createElement('input'); inp.type='file'; inp.multiple=true; inp.id='arc-bulk-input'; inp.style.display='none';
+ document.body.appendChild(inp);
+ inp.addEventListener('change',onBulkPick);
+}
+function openBulk(){ ensureBulkModal(); const inp=document.getElementById('arc-bulk-input'); if(inp){inp.value='';inp.click();} }
+function closeBulk(){ const mb=document.getElementById('arc-bulk-mb'); if(mb)mb.classList.remove('show'); if(!_bulkSaving)_bulk=[]; }
+
+async function onBulkPick(e){
+ let files=Array.from(e.target.files||[]); e.target.value='';
+ if(!files.length)return;
+ if(files.length>50){ _toast('الحد 50 ملف — سأعالج أول 50','er'); files=files.slice(0,50); }
+ const maxSize=10*1024*1024;
+ _bulk=files.map(f=>({
+   file:f, name:f.name, size:f.size, mime:f.type||'application/octet-stream',
+   cat:'incoming', title:f.name.replace(/\.[^.]+$/,'').replace(/[_\-]+/g,' ').trim(),
+   supplier:'', date:new Date().toISOString().slice(0,10), amount:0, notes:'',
+   hash:'', status: f.size>maxSize?'error':'reading',
+   error: f.size>maxSize?('الحجم '+(f.size/1024/1024).toFixed(1)+'MB أكبر من 10 ميجا'):''
+ }));
+ document.getElementById('arc-bulk-mb').classList.add('show');
+ renderBulk();
+ // قراءة تسلسلية لكل ملف
+ for(let i=0;i<_bulk.length;i++){
+   const b=_bulk[i]; if(b.status==='error')continue;
+   try{
+     b.hash=await fileHash(b.file);
+     const dup=aggregate().find(d=>d.hash&&d.hash===b.hash);
+     let text=''; try{ text=await readFileText(b.file,b.mime,b.name); }catch(_){}
+     const parsed=(window._parseExtractedText?window._parseExtractedText(text||''):{});
+     b.cat=classify(b.name,text);
+     const sup=guessSupplier(text); if(sup){b.supplier=sup; b.title=sup;}
+     if(parsed.date)b.date=parsed.date;
+     if(parsed.amount>0)b.amount=parsed.amount;
+     if(parsed.refNumber)b.notes='رقم: '+parsed.refNumber;
+     b.status= dup?'dup':'ready'; b.dupName= dup?(dup.title||dup.fileName||''):'';
+   }catch(e){ b.status='error'; b.error=(e.message||'فشل القراءة'); }
+   renderBulk();
+ }
+}
+
+function renderBulk(){
+ const list=document.getElementById('arc-bulk-list'), head=document.getElementById('arc-bulk-head');
+ if(!list)return;
+ const reading=_bulk.filter(b=>b.status==='reading').length;
+ const ready=_bulk.filter(b=>b.status==='ready'||b.status==='dup').length;
+ const errs=_bulk.filter(b=>b.status==='error').length;
+ if(head)head.innerHTML='الإجمالي: '+_bulk.length+' • جاهز: '+ready+(reading?' • <span style="color:#0369A1">يقرأ: '+reading+'…</span>':'')+(errs?' • <span style="color:#B91C1C">متعذّر: '+errs+'</span>':'');
+ const catOpts=cur=>ARCHIVE_CATS.map(c=>'<option value="'+c.id+'"'+(c.id===cur?' selected':'')+'>'+c.icon+' '+_esc(c.name)+'</option>').join('');
+ let h='';
+ _bulk.forEach((b,i)=>{
+   const badge=b.status==='reading'?'<span style="color:#0369A1">🔍 يقرأ…</span>':(b.status==='error'?'<span style="color:#B91C1C">⚠️ '+_esc(b.error||'')+'</span>':(b.status==='dup'?'<span style="color:#B45309">♻️ مكرر محتمل: '+_esc(b.dupName||'')+'</span>':'<span style="color:#15803D">✅ جاهز</span>'));
+   h+='<div style="background:#fff;border:1px solid var(--bd);border-radius:9px;padding:8px 10px;margin-bottom:6px">';
+   h+='<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;margin-bottom:5px"><span style="font-size:10.5px;color:var(--t2);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%">📎 '+_esc(b.name)+'</span>'+badge+'</div>';
+   if(b.status!=='error'){
+     h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">';
+     h+='<input value="'+_esc(b.title)+'" oninput="window.Archive._bulkSet('+i+',\'title\',this.value)" placeholder="العنوان" style="padding:6px;border:1px solid var(--bd);border-radius:6px;font-size:11.5px">';
+     h+='<select onchange="window.Archive._bulkSet('+i+',\'cat\',this.value)" style="padding:6px;border:1px solid var(--bd);border-radius:6px;font-size:11.5px;font-family:Cairo,sans-serif">'+catOpts(b.cat)+'</select>';
+     h+='</div>';
+     const meta=[]; if(b.date)meta.push('📅 '+b.date); if(b.amount>0)meta.push('💰 '+_fmt(b.amount)); if(b.supplier)meta.push('🏢 '+_esc(b.supplier));
+     if(meta.length)h+='<div style="font-size:10px;color:var(--t3);margin-top:4px">'+meta.join(' • ')+'</div>';
+   }
+   h+='<button class="btn btn-o btn-sm" style="padding:3px 8px;font-size:10px;margin-top:5px" onclick="window.Archive._bulkDrop('+i+')">إزالة</button>';
+   h+='</div>';
+ });
+ list.innerHTML=h||'<div style="text-align:center;color:var(--t3);padding:16px">لا ملفات</div>';
+}
+function _bulkSet(i,k,v){ if(_bulk[i]){_bulk[i][k]=v;} }
+function _bulkDrop(i){ _bulk.splice(i,1); renderBulk(); }
+
+async function saveBulk(){
+ if(_bulkSaving)return;
+ const items=_bulk.filter(b=>b.status==='ready'||b.status==='dup');
+ if(!items.length)return _toast('لا توجد ملفات جاهزة','er');
+ _bulkSaving=true;
+ const btn=document.getElementById('arc-bulk-save'); if(btn){btn.disabled=true;btn.textContent='جاري الحفظ…';}
+ const odOn=!!(window.OneDrive&&window.OneDrive.connected&&window.OneDrive.connected());
+ let done=0, fail=0;
+ const docs=loadDocs();
+ for(const b of items){
+   try{
+     const no=nextNumber(b.cat);
+     const fileRef=(window._newFileRef?window._newFileRef():'f_'+Date.now()+'_'+Math.random().toString(36).slice(2,10));
+     try{ await window._filePut(fileRef,b.file); }catch(_){}
+     let od=null;
+     if(odOn){ try{ od=await window.OneDrive.uploadFile(b.file,no+' - '+b.name); }catch(_){} }
+     docs.unshift({
+       id:(window.uid?window.uid('doc'):'doc_'+Date.now()+'_'+done),
+       no, cat:b.cat, title:b.title||b.name, date:b.date, amount:+b.amount||0,
+       supplier:b.supplier||'', project:'', notes:b.notes||'',
+       fileRef, fileMime:b.mime, fileName:b.name, fileSize:b.size,
+       oneDriveId:od?od.id:'', oneDriveName:od?od.name:'', webUrl:od?od.webUrl:'',
+       hash:b.hash, status:'active', createdAt:Date.now(), updatedAt:Date.now()
+     });
+     done++;
+   }catch(_){ fail++; }
+   if(btn)btn.textContent='حُفظ '+done+'/'+items.length+'…';
+ }
+ saveDocs(docs);
+ _bulkSaving=false; _bulk=[];
+ closeBulk();
+ _toast('✅ تم أرشفة '+done+' ملف'+(fail?(' • تعذّر '+fail):''),'ok');
+ render();
+ pushCloud().then(()=>render());
+}
+
 /* ---------- تنقّل داخلي ---------- */
 let _searchT=null;
 function _onSearch(v){_view.q=v; if(_searchT)clearTimeout(_searchT); _searchT=setTimeout(()=>{const root=document.getElementById('arc-root');if(!root)return; const box=document.getElementById('arc-search'); const pos=box?box.selectionStart:null; render(); const nb=document.getElementById('arc-search'); if(nb){nb.focus(); if(pos!=null)try{nb.setSelectionRange(pos,pos);}catch(_){}}},180);}
@@ -516,6 +637,7 @@ async function disconnectOneDrive(){
 
 window.Archive={ ARCHIVE_CATS, CAT_BY_ID, stats, fileHash, nextNumber, aggregate,
   render, openAdd, closeAdd, save, view, download, del, _onSearch, _openCat, _back,
-  connectOneDrive, disconnectOneDrive };
+  connectOneDrive, disconnectOneDrive,
+  openBulk, closeBulk, saveBulk, _bulkSet, _bulkDrop };
 window.renderArchive=render;
 })();
