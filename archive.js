@@ -434,16 +434,10 @@ async function save(){
  if(!_pending||!_pending.blob)return _toast('اختر ملف أولاً','er');
  const no=nextNumber(cat);
  const fileRef=(window._newFileRef?window._newFileRef():'f_'+Date.now()+'_'+Math.random().toString(36).slice(2,10));
+ const blob=_pending.blob;
  _toast('💾 جاري الحفظ...','ok');
- // نسخة محلية (تخزين مؤقت سريع + احتياطي)
- try{ await window._filePut(fileRef,_pending.blob); }
- catch(e){ /* قد يكون التخزين المحلي ممتلئًا؛ نكمل إن توفّر OneDrive */ }
- // رفع إلى OneDrive إن كان مرتبطًا (ليُفتح من كل الأجهزة)
- let od=null;
- if(window.OneDrive&&window.OneDrive.connected&&window.OneDrive.connected()){
-   try{ _toast('☁️ جاري الرفع إلى OneDrive...','ok'); od=await window.OneDrive.uploadFile(_pending.blob,no+' - '+_pending.name); }
-   catch(e){ _toast('تعذّر الرفع لـ OneDrive (حُفظ محليًا): '+(e.message||'').slice(0,50),'er'); }
- }
+ // حفظ فوري: نسخة محلية + بيانات وصفية (بلا انتظار الشبكة)
+ try{ await window._filePut(fileRef,blob); }catch(e){ /* قد يكون التخزين المحلي ممتلئًا */ }
  const doc={
    id:(window.uid?window.uid('doc'):'doc_'+Date.now()),
    no, cat, title,
@@ -453,14 +447,16 @@ async function save(){
    project:document.getElementById('arc-proj').value||'',
    notes:document.getElementById('arc-notes').value.trim(),
    fileRef, fileMime:_pending.mime, fileName:_pending.name, fileSize:_pending.size,
-   oneDriveId:od?od.id:'', oneDriveName:od?od.name:'', webUrl:od?od.webUrl:'',
+   oneDriveId:'', oneDriveName:'', webUrl:'',
    hash:_pending.hash, status:'active', createdAt:Date.now(), updatedAt:Date.now()
  };
  const docs=loadDocs(); docs.unshift(doc);
  if(!saveDocs(docs)){ try{await window._fileDel(fileRef);}catch(_){ } return; }
- _toast('✅ تمت إضافة المستند ('+doc.no+')','ok');
+ const odOn=!!(window.OneDrive&&window.OneDrive.connected&&window.OneDrive.connected());
+ _toast('✅ تمت إضافة المستند ('+doc.no+')'+(odOn?' — جاري الرفع للسحابة...':''),'ok');
  closeAdd(); render();
- pushCloud().then(()=>render()); // مزامنة السجل للسحابة (أفضل جهد)
+ pushCloud().then(()=>render()); // مزامنة السجل للسحابة
+ if(odOn)bgUpload([{doc, file:blob, no}]); // رفع OneDrive بالخلفية (بمهلة، لا يُجمّد)
 }
 
 /* يجلب بايتات الملف: محليًا أولًا (سريع)، وإلا من OneDrive (عبر الأجهزة) */
@@ -593,34 +589,45 @@ async function saveBulk(){
  if(!items.length)return _toast('لا توجد ملفات جاهزة','er');
  _bulkSaving=true;
  const btn=document.getElementById('arc-bulk-save'); if(btn){btn.disabled=true;btn.textContent='جاري الحفظ…';}
- const odOn=!!(window.OneDrive&&window.OneDrive.connected&&window.OneDrive.connected());
- let done=0, fail=0;
- const docs=loadDocs();
+ // 1) حفظ فوري: محليًا + بيانات وصفية (بلا انتظار الشبكة — لا تجمّد)
+ const docs=loadDocs(); const created=[]; let n=0;
  for(const b of items){
-   try{
-     const no=nextNumber(b.cat);
-     const fileRef=(window._newFileRef?window._newFileRef():'f_'+Date.now()+'_'+Math.random().toString(36).slice(2,10));
-     try{ await window._filePut(fileRef,b.file); }catch(_){}
-     let od=null;
-     if(odOn){ try{ od=await window.OneDrive.uploadFile(b.file,no+' - '+b.name); }catch(_){} }
-     docs.unshift({
-       id:(window.uid?window.uid('doc'):'doc_'+Date.now()+'_'+done),
-       no, cat:b.cat, title:b.title||b.name, date:b.date, amount:+b.amount||0,
-       supplier:b.supplier||'', project:'', notes:b.notes||'',
-       fileRef, fileMime:b.mime, fileName:b.name, fileSize:b.size,
-       oneDriveId:od?od.id:'', oneDriveName:od?od.name:'', webUrl:od?od.webUrl:'',
-       hash:b.hash, status:'active', createdAt:Date.now(), updatedAt:Date.now()
-     });
-     done++;
-   }catch(_){ fail++; }
-   if(btn)btn.textContent='حُفظ '+done+'/'+items.length+'…';
+   const no=nextNumber(b.cat);
+   const fileRef=(window._newFileRef?window._newFileRef():'f_'+Date.now()+'_'+(n++)+'_'+Math.random().toString(36).slice(2,8));
+   try{ await window._filePut(fileRef,b.file); }catch(_){}
+   const doc={
+     id:(window.uid?window.uid('doc'):'doc_'+Date.now()+'_'+n),
+     no, cat:b.cat, title:b.title||b.name, date:b.date, amount:+b.amount||0,
+     supplier:b.supplier||'', project:'', notes:b.notes||'',
+     fileRef, fileMime:b.mime, fileName:b.name, fileSize:b.size,
+     oneDriveId:'', oneDriveName:'', webUrl:'',
+     hash:b.hash, status:'active', createdAt:Date.now(), updatedAt:Date.now()
+   };
+   docs.unshift(doc); created.push({doc, file:b.file, no});
+   if(btn)btn.textContent='حُفظ '+created.length+'/'+items.length+'…';
  }
  saveDocs(docs);
  _bulkSaving=false; _bulk=[];
  closeBulk();
- _toast('✅ تم أرشفة '+done+' ملف'+(fail?(' • تعذّر '+fail):''),'ok');
+ const odOn=!!(window.OneDrive&&window.OneDrive.connected&&window.OneDrive.connected());
+ _toast('✅ تم أرشفة '+created.length+' ملف'+(odOn?' — جاري الرفع إلى OneDrive بالخلفية...':''),'ok');
  render();
  pushCloud().then(()=>render());
+ // 2) رفع OneDrive في الخلفية (بمهلة لكل ملف — لا يُجمّد الواجهة)
+ if(odOn)bgUpload(created);
+}
+async function bgUpload(created){
+ let ok=0, fail=0;
+ for(const c of created){
+   try{
+     const od=await window.OneDrive.uploadFile(c.file,c.no+' - '+(c.doc.fileName||'ملف'));
+     const all=loadDocs(); const d=all.find(x=>x.id===c.doc.id);
+     if(d){ d.oneDriveId=od.id; d.oneDriveName=od.name; d.webUrl=od.webUrl||''; d.updatedAt=Date.now(); saveDocs(all); }
+     ok++;
+   }catch(_){ fail++; }
+ }
+ if(ok)pushCloud().then(()=>{ if(document.getElementById('arc-root'))render(); });
+ _toast('☁️ رُفع '+ok+' لـ OneDrive'+(fail?(' • تعذّر '+fail+' (محفوظة محليًا)'):''), fail?'er':'ok');
 }
 
 /* ---------- تنقّل داخلي ---------- */

@@ -56,22 +56,24 @@ async function token(){
  await init();
  if(!_account){ const a=_msal.getAllAccounts(); if(a&&a.length)_account=a[0]; }
  if(!_account)throw new Error('غير مسجّل الدخول في OneDrive');
- try{ const r=await _msal.acquireTokenSilent({ scopes:SCOPES, account:_account }); return r.accessToken; }
- catch(_){
-   // فشل التجديد الصامت → إعادة توجيه لتسجيل الدخول (نادر)
-   try{ localStorage.setItem('hd-arc-od-pending','1'); }catch(_){}
-   await _msal.acquireTokenRedirect({ scopes:SCOPES, account:_account });
-   throw new Error('يُعاد التوجيه لتسجيل الدخول');
- }
+ // تجديد صامت فقط (بلا إعادة توجيه مفاجئة تُجمّد العملية). عند الفشل: يُطلب إعادة الربط يدويًا.
+ const r=await _msal.acquireTokenSilent({ scopes:SCOPES, account:_account });
+ return r.accessToken;
+}
+
+// fetch بمهلة زمنية حتى لا تتجمّد العملية عند تعذّر الشبكة
+function _fetchT(url,opts,ms){
+ const ctl=new AbortController();
+ const t=setTimeout(()=>{try{ctl.abort();}catch(_){}},ms||45000);
+ return fetch(url,Object.assign({},opts,{signal:ctl.signal})).finally(()=>clearTimeout(t));
 }
 
 async function ensureFolder(tok){
  if(_folderOk)return;
  try{
-   const res=await fetch(GRAPH+'/me/drive/root/children',{method:'POST',
+   const res=await _fetchT(GRAPH+'/me/drive/root/children',{method:'POST',
      headers:{'Authorization':'Bearer '+tok,'Content-Type':'application/json'},
-     body:JSON.stringify({name:FOLDER,folder:{},'@microsoft.graph.conflictBehavior':'fail'})});
-   // 201 أُنشئ، 409 موجود مسبقًا — كلاهما مقبول
+     body:JSON.stringify({name:FOLDER,folder:{},'@microsoft.graph.conflictBehavior':'fail'})},20000);
    if(res.ok||res.status===409)_folderOk=true;
  }catch(_){ /* الرفع بالمسار ينشئ المجلد تلقائيًا كخطة بديلة */ }
 }
@@ -82,9 +84,9 @@ async function uploadFile(blob,fileName){
  const safe=String(fileName||'ملف').replace(/[\\/:*?"<>|#%]+/g,'_').slice(0,120);
  const path=encodeURIComponent(FOLDER)+'/'+encodeURIComponent(safe);
  const url=GRAPH+'/me/drive/root:/'+path+':/content?@microsoft.graph.conflictBehavior=rename';
- const res=await fetch(url,{method:'PUT',
+ const res=await _fetchT(url,{method:'PUT',
    headers:{'Authorization':'Bearer '+tok,'Content-Type':blob.type||'application/octet-stream'},
-   body:blob});
+   body:blob},90000);
  if(!res.ok){ const t=await res.text().catch(()=>''); throw new Error('فشل الرفع ('+res.status+') '+t.slice(0,100)); }
  const it=await res.json();
  return { id:it.id, name:it.name, webUrl:it.webUrl, size:it.size };
@@ -92,7 +94,7 @@ async function uploadFile(blob,fileName){
 
 async function downloadFile(itemId){
  const tok=await token();
- const res=await fetch(GRAPH+'/me/drive/items/'+encodeURIComponent(itemId)+'/content',{headers:{'Authorization':'Bearer '+tok}});
+ const res=await _fetchT(GRAPH+'/me/drive/items/'+encodeURIComponent(itemId)+'/content',{headers:{'Authorization':'Bearer '+tok}},90000);
  if(!res.ok)throw new Error('تعذّر تحميل الملف من OneDrive ('+res.status+')');
  return await res.blob();
 }
