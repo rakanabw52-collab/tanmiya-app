@@ -27,8 +27,9 @@ function init(){
      cache:{ cacheLocation:'localStorage', storeAuthStateInCookie:false }
    });
    await _msal.initialize();
-   try{ await _msal.handleRedirectPromise(); }catch(_){}
-   const a=_msal.getAllAccounts(); if(a&&a.length)_account=a[0];
+   let resp=null; try{ resp=await _msal.handleRedirectPromise(); }catch(_){}
+   if(resp&&resp.account){ _account=resp.account; }
+   else{ const a=_msal.getAllAccounts(); if(a&&a.length)_account=a[0]; }
    return _msal;
  })();
  return _initPromise;
@@ -40,22 +41,28 @@ function accountName(){ return _account?(_account.username||_account.name||''):'
 
 async function signIn(){
  await init();
- const res=await _msal.loginPopup({ scopes:SCOPES, prompt:'select_account' });
- _account=(res&&res.account)||(_msal.getAllAccounts()[0]||null);
+ // إعادة توجيه (أكثر موثوقية على الجوال من النافذة المنبثقة التي تسبّب server_error)
+ try{ localStorage.setItem('hd-arc-od-pending','1'); }catch(_){}
  _folderOk=false;
- return _account;
+ await _msal.loginRedirect({ scopes:SCOPES, prompt:'select_account' });
+ // الصفحة تنتقل لمايكروسوفت ثم ترجع؛ لا تكملة هنا
 }
 async function signOut(){
  await init();
- const a=_account; _account=null; _folderOk=false;
- if(a){ try{ await _msal.logoutPopup({ account:a, mainWindowRedirectUri:REDIRECT }); }catch(_){ } }
+ _account=null; _folderOk=false;
+ try{ if(typeof _msal.clearCache==='function')await _msal.clearCache(); }catch(_){ }
 }
 async function token(){
  await init();
  if(!_account){ const a=_msal.getAllAccounts(); if(a&&a.length)_account=a[0]; }
  if(!_account)throw new Error('غير مسجّل الدخول في OneDrive');
  try{ const r=await _msal.acquireTokenSilent({ scopes:SCOPES, account:_account }); return r.accessToken; }
- catch(_){ const r=await _msal.acquireTokenPopup({ scopes:SCOPES, account:_account }); _account=r.account||_account; return r.accessToken; }
+ catch(_){
+   // فشل التجديد الصامت → إعادة توجيه لتسجيل الدخول (نادر)
+   try{ localStorage.setItem('hd-arc-od-pending','1'); }catch(_){}
+   await _msal.acquireTokenRedirect({ scopes:SCOPES, account:_account });
+   throw new Error('يُعاد التوجيه لتسجيل الدخول');
+ }
 }
 
 async function ensureFolder(tok){
@@ -93,8 +100,18 @@ async function downloadFile(itemId){
 window.OneDrive={ available, init, signIn, signOut, token, connected, account, accountName, uploadFile, downloadFile, CLIENT_ID, FOLDER };
 window.HD_ONEDRIVE_CLIENT_ID=CLIENT_ID;
 
-// استعادة الجلسة المحفوظة مبكرًا، ثم إعادة رسم الأرشيف إن كان مفتوحًا
+// استعادة الجلسة مبكرًا + معالجة العودة من إعادة التوجيه
 if(available()){
- init().then(()=>{ if(window.Archive&&typeof window.Archive.render==='function'&&document.getElementById('arc-root'))window.Archive.render(); }).catch(()=>{});
+ init().then(()=>{
+   let pend=null; try{ pend=localStorage.getItem('hd-arc-od-pending'); }catch(_){}
+   if(pend){
+     try{ localStorage.removeItem('hd-arc-od-pending'); }catch(_){}
+     if(connected()){
+       if(window.toast)window.toast('✅ تم ربط OneDrive','ok');
+       if(typeof window.goTab==='function'){ try{ window.goTab('arc'); }catch(_){} }
+     }else if(window.toast){ window.toast('لم يكتمل ربط OneDrive — حاول مرة أخرى','er'); }
+   }
+   if(window.Archive&&typeof window.Archive.render==='function'&&document.getElementById('arc-root'))window.Archive.render();
+ }).catch(()=>{});
 }
 })();

@@ -627,7 +627,7 @@ function _back(){_view.cat=null;_view.q='';render();}
 
 async function connectOneDrive(){
  if(!(window.OneDrive&&window.OneDrive.available&&window.OneDrive.available()))return _toast('أداة الربط لم تُحمّل بعد — أعد المحاولة بعد لحظات','er');
- try{ _toast('🔐 افتح نافذة تسجيل الدخول...','ok'); await window.OneDrive.signIn(); _toast('✅ تم ربط OneDrive','ok'); render(); }
+ try{ _toast('🔐 جاري التحويل لتسجيل دخول Microsoft...','ok'); await window.OneDrive.signIn(); }
  catch(e){ _toast('تعذّر الربط: '+(e.message||'').slice(0,60),'er'); }
 }
 async function disconnectOneDrive(){
