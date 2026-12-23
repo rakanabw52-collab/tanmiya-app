@@ -224,10 +224,11 @@ function render(){
  h+='</div>';
  // مبدّل العرض
  const tabBtn=(m,ic,lbl)=>'<button onclick="window.Archive._mode(\''+m+'\')" style="border:1px solid var(--bd);background:'+((_view.mode===m&&!_view.cat&&!_view.q)?'var(--pr);color:#fff':'#fff;color:var(--t2)')+';border-radius:9px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:Cairo,sans-serif">'+ic+' '+lbl+'</button>';
- h+='<div style="display:flex;gap:7px;margin-bottom:12px;flex-wrap:wrap">'+tabBtn('folders','🗂️','التصنيفات')+tabBtn('list','📋','القائمة الكاملة')+tabBtn('compare','⚖️','مقارنة العروض')+(_cmp.length?'<span style="align-self:center;font-size:10.5px;color:var(--pr);font-weight:700">('+_cmp.length+' مختار للمقارنة)</span>':'')+'</div>';
+ h+='<div style="display:flex;gap:7px;margin-bottom:12px;flex-wrap:wrap">'+tabBtn('folders','🗂️','التصنيفات')+tabBtn('list','📋','القائمة الكاملة')+tabBtn('compare','⚖️','مقارنة العروض')+tabBtn('audit','🛡️','تدقيق الحفظ')+(_cmp.length?'<span style="align-self:center;font-size:10.5px;color:var(--pr);font-weight:700">('+_cmp.length+' مختار للمقارنة)</span>':'')+'</div>';
  // المحتوى
  if(_detailId){ h+=renderDetail(_detailId); }
  else if(_view.q){ h+=renderList(_view.q); }
+ else if(_view.mode==='audit'){ h+=renderAudit(); }
  else if(_view.mode==='compare'){ h+=renderCompare(); }
  else if(_view.mode==='list'){ h+=renderList(''); }
  else if(_view.cat){ h+=renderCat(_view.cat); }
@@ -769,6 +770,53 @@ function renderCompare(){
  return h;
 }
 
+/* ===================== تدقيق اكتمال الحفظ في OneDrive ===================== */
+function auditCounts(){
+ const docs=loadDocs().filter(d=>d.status!=='trash');
+ const cloud=docs.filter(d=>d.oneDriveId).length;
+ return {total:docs.length, cloud, pending:docs.length-cloud, docs};
+}
+function renderAudit(){
+ const a=auditCounts(); const pct=a.total?Math.round((a.cloud/a.total)*100):0;
+ const odOn=!!(window.OneDrive&&window.OneDrive.connected&&window.OneDrive.connected());
+ let h='<div style="font-size:12px;color:var(--t2);font-weight:700;margin-bottom:10px">🛡️ تدقيق اكتمال حفظ الملفات في OneDrive</div>';
+ h+='<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-bottom:12px">';
+ h+='<div style="background:#fff;border:1px solid var(--bd);border-radius:11px;padding:12px;text-align:center"><div style="font-size:20px;font-weight:800">'+a.total+'</div><div style="font-size:10px;color:var(--t2)">إجمالي السجلات</div></div>';
+ h+='<div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:11px;padding:12px;text-align:center"><div style="font-size:20px;font-weight:800;color:#15803D">'+a.cloud+'</div><div style="font-size:10px;color:#065F46">في OneDrive ✓</div></div>';
+ h+='<div style="background:'+(a.pending?'#FEF2F2':'#F8FAFC')+';border:1px solid '+(a.pending?'#FCA5A5':'var(--bd)')+';border-radius:11px;padding:12px;text-align:center"><div style="font-size:20px;font-weight:800;color:'+(a.pending?'#B91C1C':'#15803D')+'">'+a.pending+'</div><div style="font-size:10px;color:var(--t2)">لم تُرفع بعد</div></div></div>';
+ h+='<div style="background:#EEF2F6;border-radius:8px;height:16px;overflow:hidden;margin-bottom:5px"><div style="height:100%;width:'+pct+'%;background:#15803D"></div></div>';
+ h+='<div style="font-size:11px;color:var(--t2);margin-bottom:12px">'+pct+'% من ملفاتك محفوظة في OneDrive (تُفتح من أي جهاز).</div>';
+ if(a.pending>0){
+   if(odOn)h+='<button class="btn btn-p" id="arc-upmiss" onclick="window.Archive.uploadMissing()" style="width:100%">☁️ رفع الـ '+a.pending+' الناقصة إلى OneDrive الآن</button>';
+   else h+='<div style="background:#FEF3C7;border:1px solid #FCD34D;border-radius:9px;padding:10px;font-size:11.5px;color:#92400E">اربط OneDrive أولًا ثم اضغط «رفع الناقص».</div>';
+   const pend=a.docs.filter(d=>!d.oneDriveId).slice(0,40);
+   h+='<div style="margin-top:12px;font-size:11px;color:var(--t2);font-weight:700">الملفات غير المرفوعة'+(a.pending>40?' (أول 40)':'')+':</div>';
+   pend.forEach(d=>{const c=CAT_BY_ID[d.cat]||{name:''};h+='<div style="font-size:11px;padding:5px 0;border-bottom:1px dashed var(--bd)">📎 '+_esc(d.title||d.fileName||'—')+' <span style="color:var(--t3)">· '+_esc(c.name)+'</span></div>';});
+ }else if(a.total>0){
+   h+='<div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;padding:13px;font-size:12.5px;color:#065F46;font-weight:700">✅ ممتاز — كل ملفاتك ('+a.total+') محفوظة في OneDrive وتُفتح من أي جهاز.</div>';
+ }else{
+   h+='<div style="text-align:center;color:var(--t3);padding:18px">لا توجد مستندات مؤرشفة بعد.</div>';
+ }
+ h+='<div style="font-size:10px;color:var(--t3);margin-top:10px">ℹ️ «لم تُرفع بعد» قد تشمل ملفات أُضيفت من جهاز آخر وبياناتها فقط على هذا الجهاز — شغّل الرفع من الجهاز الذي أضافها أصلًا. وشغّل التدقيق على الكمبيوتر (حيث رفعت أغلب الملفات).</div>';
+ return h;
+}
+async function uploadMissing(){
+ if(!(window.OneDrive&&window.OneDrive.connected&&window.OneDrive.connected()))return _toast('اربط OneDrive أولًا','er');
+ const btn=document.getElementById('arc-upmiss'); if(btn){btn.disabled=true;btn.textContent='جاري الرفع…';}
+ const docs=loadDocs(); const pend=docs.filter(d=>d.status!=='trash'&&!d.oneDriveId);
+ let ok=0,fail=0,noblob=0,i=0;
+ for(const d of pend){
+   i++; if(btn)btn.textContent='جاري الرفع '+i+'/'+pend.length+'…';
+   let blob=null; try{ if(d.fileRef)blob=await window._fileGet(d.fileRef); }catch(_){}
+   if(!blob){ noblob++; continue; }
+   try{ const od=await window.OneDrive.uploadFile(blob,(d.no||'')+' - '+(d.fileName||'ملف')); d.oneDriveId=od.id; d.oneDriveName=od.name; d.webUrl=od.webUrl||''; d.updatedAt=Date.now(); ok++; if(ok%10===0)saveDocs(docs); }
+   catch(_){ fail++; }
+ }
+ saveDocs(docs); cloudSync();
+ _toast('☁️ رُفع '+ok+(fail?(' • فشل '+fail):'')+(noblob?(' • '+noblob+' على جهاز آخر'):''), (fail||noblob)?'er':'ok');
+ render();
+}
+
 /* ---------- تنقّل داخلي ---------- */
 let _searchT=null;
 function _onSearch(v){_view.q=v; _detailId=null; if(_searchT)clearTimeout(_searchT); _searchT=setTimeout(()=>{const root=document.getElementById('arc-root');if(!root)return; const box=document.getElementById('arc-search'); const pos=box?box.selectionStart:null; render(); const nb=document.getElementById('arc-search'); if(nb){nb.focus(); if(pos!=null)try{nb.setSelectionRange(pos,pos);}catch(_){}}},180);}
@@ -794,6 +842,6 @@ window.Archive={ ARCHIVE_CATS, CAT_BY_ID, stats, fileHash, nextNumber, aggregate
   render, openAdd, closeAdd, save, view, download, del, _onSearch, _openCat, _back,
   connectOneDrive, disconnectOneDrive,
   openBulk, closeBulk, saveBulk, _bulkSet, _bulkDrop,
-  _mode, openDetail, closeDetail, toggleCmp, copyStd };
+  _mode, openDetail, closeDetail, toggleCmp, copyStd, uploadMissing };
 window.renderArchive=render;
 })();
