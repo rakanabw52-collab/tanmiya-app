@@ -243,6 +243,7 @@ function ensureModal(){
  '<label style="font-size:11.5px;font-weight:700">المشروع (اختياري)<select id="arc-proj" style="width:100%;padding:9px;border:1px solid var(--bd);border-radius:8px;font-family:Cairo,sans-serif;margin-top:3px">'+projOpts+'</select></label>'+
  '</div>'+
  '<label style="font-size:11.5px;font-weight:700">ملاحظات<textarea id="arc-notes" rows="2" style="width:100%;padding:9px;border:1px solid var(--bd);border-radius:8px;margin-top:3px;font-family:Cairo,sans-serif"></textarea></label>'+
+ '<div style="font-size:10.5px;color:var(--t2);background:#F0F9FF;border:1px solid #BAE6FD;border-radius:7px;padding:7px 9px">🤖 عند اختيار الملف يقرأه النظام تلقائيًا ويعبّئ الحقول ويصنّفه — وتقدر تعدّل أي حقل يدويًا قبل الحفظ.</div>'+
  '<label class="btn btn-o" style="text-align:center;cursor:pointer;padding:11px"><span id="arc-file-lbl">📎 اختر ملف (حد أقصى 10 ميجا)</span><input id="arc-file" type="file" style="display:none"></label>'+
  '<div id="arc-file-status" style="font-size:11.5px;text-align:center"></div>'+
  '</div>'+
@@ -252,19 +253,104 @@ function ensureModal(){
  mb.querySelector('#arc-file').addEventListener('change',onFile);
 }
 
+/* ===== القراءة الذكية: استخراج النص من الملف ===== */
+async function ocrImage(blob){
+ if(typeof Tesseract==='undefined')return '';
+ try{const r=await Tesseract.recognize(blob,'ara+eng');return (r&&r.data&&r.data.text)||'';}catch(_){return '';}
+}
+async function ocrPdfPage(pdf){
+ if(typeof Tesseract==='undefined')return '';
+ try{
+   const pg=await pdf.getPage(1); const vp=pg.getViewport({scale:2});
+   const cv=document.createElement('canvas'); cv.width=vp.width; cv.height=vp.height;
+   await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+   const r=await Tesseract.recognize(cv,'ara+eng'); return (r&&r.data&&r.data.text)||'';
+ }catch(_){return '';}
+}
+async function readFileText(blob,mime,fileName){
+ const ext=(fileName||'').split('.').pop().toLowerCase();
+ try{
+   if(ext==='pdf'||(mime||'').includes('pdf')){
+     if(typeof pdfjsLib==='undefined')return '';
+     pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+     const buf=await blob.arrayBuffer(); const pdf=await pdfjsLib.getDocument({data:buf}).promise;
+     const n=Math.min(pdf.numPages,5); const t=[];
+     for(let i=1;i<=n;i++){const pg=await pdf.getPage(i);const c=await pg.getTextContent();t.push(c.items.map(x=>x.str).join(' '));}
+     let text=t.join(' ');
+     if(text.replace(/\s/g,'').length<20)text=await ocrPdfPage(pdf); // PDF ممسوح ضوئيًا بلا نص
+     return text;
+   }
+   if(['xlsx','xls','csv'].includes(ext)||(mime||'').includes('sheet')||(mime||'').includes('excel')){
+     if(typeof XLSX==='undefined')return '';
+     const buf=await blob.arrayBuffer(); const wb=XLSX.read(buf,{type:'array',cellDates:true}); const t=[];
+     wb.SheetNames.forEach(sn=>XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''}).forEach(r=>r.forEach(c=>{if(c instanceof Date)t.push(c.toISOString().slice(0,10));else if(c!=null&&c!=='')t.push(String(c));})));
+     return t.join(' ');
+   }
+   if(['jpg','jpeg','png','gif','webp','bmp','heic','heif'].includes(ext)||(mime||'').startsWith('image/'))
+     return await ocrImage(blob);
+ }catch(_){return '';}
+ return '';
+}
+/* تصنيف تلقائي إلى أحد تصنيفات الأرشيف */
+function classify(fileName,text){
+ const s=((fileName||'')+' '+(text||'')).toLowerCase();
+ const has=(...kw)=>kw.some(k=>s.includes(k));
+ if(has('أمر شراء','امر شراء','purchase order','p.o','po no'))return 'po';
+ if(has('عرض سعر','عرض أسعار','عرض اسعار','quotation','quote','عرض فني','عرض مالي'))return 'sup_quote';
+ if(has('مستخلص','payment certificate','interim payment','ipc'))return 'claim';
+ if(has('فاتورة ضريبية','tax invoice','فاتوره','ضريبة القيمة المضافة','invoice'))return 'pinv';
+ if(has('عقد','contract','اتفاقية','اتفاقيه','agreement'))return 'contract';
+ if(has('حوالة','حواله','تحويل بنكي','bank transfer','سند قبض','سند صرف','payment voucher','receipt voucher','iban'))return 'transfer';
+ if(has('شهادة إنجاز','شهادة انجاز','شهادة استلام','completion certificate','handover','محضر استلام'))return 'coc';
+ if(has('تقرير فحص','فحص','اختبار','test report','laboratory','مختبر','تربة','خرسانة'))return 'inspection';
+ if(has('مخطط','drawing','as-built','shop drawing','جدول كميات','boq','bill of quantities'))return 'drawings';
+ if(has('خطاب','مراسلة','مراسله','letter','محضر اجتماع','meeting minutes','تعميم'))return 'letters';
+ if(has('زكاة','zakat','إقرار ضريبي','vat return','شهادة ضريبية','zatca','هيئة الزكاة'))return 'tax';
+ if(has('سجل تجاري','commercial registration','تأهيل','prequalification','شهادة تصنيف','تصنيف المقاولين'))return 'prequal';
+ if(has('رخصة','تصريح','license','permit','بلدية','municipality'))return 'official';
+ if(has('إيصال','ايصال','receipt','مصروف','بون صرف','expense'))return 'expense';
+ if(has('معدة','معده','آلية','اليه','equipment','vehicle','لوحة سيارة'))return 'equipment';
+ const g=(window.guessProjDocType?window.guessProjDocType(fileName,''):'other');
+ const map={extract:'claim',contract:'contract',guarantee:'official',drawing:'drawings',cert:'coc',lab:'inspection',corr:'letters',photo:'photos',excel:'other',other:'incoming'};
+ return map[g]||'incoming';
+}
+function guessSupplier(text){
+ if(!text)return '';
+ const m=String(text).match(/(?:شركة|مؤسسة|مؤسسه|مصنع|مكتب|مجموعة)\s+[^\n.,0-9]{2,40}/);
+ return m?m[0].replace(/\s+/g,' ').trim():'';
+}
+
 async function onFile(e){
  const f=e.target.files[0]; if(!f)return;
  const status=document.getElementById('arc-file-status'), lbl=document.getElementById('arc-file-lbl');
  if(f.size>10*1024*1024){status.innerHTML='❌ الحجم '+(f.size/1024/1024).toFixed(1)+' MB أكبر من 10 ميجا';status.style.color='#B91C1C';_pending=null;return;}
  const hash=await fileHash(f);
- // كشف تكرار (المستوى الأول: بصمة مطابقة)
  const dup=aggregate().find(d=>d.hash&&d.hash===hash);
  _pending={blob:f,mime:f.type||'application/octet-stream',name:f.name,size:f.size,hash};
  const sizeKB=f.size/1024, sizeTxt=sizeKB>1024?(sizeKB/1024).toFixed(1)+' MB':Math.round(sizeKB)+' KB';
- status.innerHTML='✅ جاهز: '+_esc(f.name)+' ('+sizeTxt+')'+(dup?'<br><span style="color:#B45309">⚠️ ملف مطابق موجود مسبقًا: '+_esc(dup.title||dup.fileName||'')+'</span>':'');
- status.style.color=dup?'#B45309':'#15803D';
  lbl.textContent='📎 تغيير الملف';
- const ti=document.getElementById('arc-title'); if(!ti.value)ti.value=f.name.replace(/\.[^.]+$/,'');
+ const dupHtml=dup?'<br><span style="color:#B45309">⚠️ ملف مطابق موجود مسبقًا: '+_esc(dup.title||dup.fileName||'')+'</span>':'';
+ // عنوان مبدئي من اسم الملف (يُستبدل بالقراءة إن وُجد أفضل)
+ const ti=document.getElementById('arc-title'); if(!ti.value)ti.value=f.name.replace(/\.[^.]+$/,'').replace(/[_\-]+/g,' ').trim();
+ // القراءة الذكية التلقائية
+ status.innerHTML='🔍 جاري قراءة الملف تلقائيًا... <span style="color:var(--t3)">(قد تستغرق لحظات لأول مرة)</span>'+dupHtml; status.style.color='#0369A1';
+ let text='';
+ try{ text=await readFileText(f,_pending.mime,f.name); }catch(_){}
+ // قد يكون المستخدم أغلق النافذة أثناء القراءة
+ if(!_pending||_pending.hash!==hash)return;
+ const parsed=(window._parseExtractedText?window._parseExtractedText(text||''):{});
+ const cat=classify(f.name,text); const sup=guessSupplier(text);
+ let filled=[];
+ const catSel=document.getElementById('arc-cat'); if(catSel&&cat){catSel.value=cat;filled.push('التصنيف: '+((CAT_BY_ID[cat]||{}).name||''));}
+ const supIn=document.getElementById('arc-supplier'); if(supIn&&sup&&!supIn.value){supIn.value=sup;filled.push('المورد');}
+ if(sup&&(!ti.value||ti.value===f.name.replace(/\.[^.]+$/,'').replace(/[_\-]+/g,' ').trim())){ti.value=sup;filled.push('العنوان');}
+ const dIn=document.getElementById('arc-date'); if(dIn&&parsed.date){dIn.value=parsed.date;filled.push('التاريخ');}
+ const aIn=document.getElementById('arc-amt'); if(aIn&&parsed.amount>0&&!aIn.value){aIn.value=parsed.amount;filled.push('المبلغ');}
+ if(parsed.refNumber){const nIn=document.getElementById('arc-notes');if(nIn&&!nIn.value)nIn.value='رقم: '+parsed.refNumber;filled.push('الرقم المرجعي');}
+ const read=(text&&text.replace(/\s/g,'').length>15);
+ status.innerHTML='✅ جاهز: '+_esc(f.name)+' ('+sizeTxt+')'+
+   (read?'<br><span style="color:#15803D">🤖 قُرئ تلقائيًا'+(filled.length?' — عُبّئ: '+_esc(filled.join('، ')):'')+' — راجع الحقول وعدّل ما يلزم</span>':'<br><span style="color:#B45309">لم أتمكّن من قراءة محتوى واضح — عبّئ الحقول يدويًا</span>')+dupHtml;
+ status.style.color=dup?'#B45309':'#334155';
 }
 
 function openAdd(catId){
