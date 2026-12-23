@@ -57,6 +57,44 @@ const META_KEY='hd-archive-docs-v1';
 function loadDocs(){try{return JSON.parse(localStorage.getItem(META_KEY)||'[]');}catch(_){return [];}}
 function saveDocs(a){try{localStorage.setItem(META_KEY,JSON.stringify(a));return true;}catch(e){_toast('تعذّر الحفظ المحلي: '+(e.message||'').slice(0,50),'er');return false;}}
 
+/* ---------- مزامنة سجلات الأرشيف عبر السحابة (عبر آلية النظام الحالية) ----------
+ * تتزامن البيانات الوصفية فقط (صف معزول aux:archive:docs) بين كل الأجهزة.
+ * بايتات الملفات تبقى على كل جهاز حتى ربط OneDrive. */
+let _cloudState='local'; // local | synced | error
+function _docStamp(d){return Math.max(+d.updatedAt||0,+d.createdAt||0,+d.trashedAt||0);}
+function mergeDocs(a,b){
+ const by={};
+ (a||[]).concat(b||[]).forEach(d=>{if(!d||!d.id)return;const p=by[d.id];if(!p||_docStamp(d)>=_docStamp(p))by[d.id]=d;});
+ return Object.values(by).sort((x,y)=>_docStamp(y)-_docStamp(x));
+}
+async function pullMerge(){
+ if(typeof window.cloudPull!=='function')return false;
+ let row;
+ try{ row=await window.cloudPull('archive','docs'); }catch(_){ _cloudState='error'; return false; }
+ if(row===null){ _cloudState='error'; return false; } // خطأ شبكة/صلاحية
+ _cloudState='synced';
+ if(row&&row.data&&Array.isArray(row.data.docs)){
+   const merged=mergeDocs(loadDocs(),row.data.docs);
+   saveDocs(merged);
+ }
+ return true;
+}
+async function pushCloud(){
+ if(typeof window.cloudPush!=='function'||typeof window.cloudPull!=='function')return false;
+ // لا بد من سحب أولًا (الآلية تشترط ذلك) + دمج كي لا نطمس سجلات جهاز آخر
+ const ok=await pullMerge(); if(!ok)return false;
+ const docs=loadDocs(); // يشمل tombstones (status:'trash') كي ينتشر الحذف
+ try{ const r=await window.cloudPush('archive','docs',{docs,v:1}); _cloudState=r?'synced':'error'; return r; }
+ catch(_){ _cloudState='error'; return false; }
+}
+let _synced=false;
+async function syncNow(force){
+ if(_synced&&!force)return;
+ _synced=true;
+ const ok=await pullMerge();
+ if(ok)render(); // أعد الرسم بعد جلب سجلات الأجهزة الأخرى
+}
+
 /* دمج: مستندات الأرشيف (قابلة للتعديل) + مرفقات المشاريع القائمة (قراءة فقط) */
 function aggregate(){
  const out=[];
@@ -118,6 +156,7 @@ let _pending=null; // {blob,mime,name,size,hash}
 
 function render(){
  const root=document.getElementById('arc-root'); if(!root)return;
+ syncNow(); // جلب سجلات الأجهزة الأخرى عند فتح الأرشيف (مرة واحدة)
  const s=stats();
  const card=(icon,label,val,color,warn)=>
    '<div style="background:#fff;border:1px solid var(--bd);border-radius:12px;padding:12px;text-align:center;'+(warn?'border-right:3px solid '+color:'')+'">'+
@@ -125,8 +164,9 @@ function render(){
    '<div style="font-size:21px;font-weight:800;color:'+color+';margin:3px 0">'+val+'</div>'+
    '<div style="font-size:10.5px;color:var(--t2);font-weight:600">'+label+'</div></div>';
  let h='';
- // شريط المرحلة التجريبية
- h+='<div style="background:#FEF3C7;border:1px solid #FCD34D;border-radius:10px;padding:9px 12px;margin-bottom:12px;font-size:11.5px;color:#92400E;font-weight:600">🧪 نسخة تجريبية من الأرشيف — البيانات تُحفظ على هذا الجهاز فقط ولا تؤثر على النظام الرسمي. سيتم ربطها بالسحابة/OneDrive بعد اعتمادك.</div>';
+ // شريط الحالة + المزامنة
+ const syncBadge=_cloudState==='synced'?'<span style="color:#15803D">☁️ السجلات متزامنة بين أجهزتك</span>':(_cloudState==='error'?'<span style="color:#B45309">📴 غير متزامن الآن (محلي)</span>':'<span style="color:#64748B">… جاري المزامنة</span>');
+ h+='<div style="background:#F0F9FF;border:1px solid #BAE6FD;border-radius:10px;padding:9px 12px;margin-bottom:12px;font-size:11.5px;color:#0369A1;font-weight:600">'+syncBadge+' — سجلات المستندات (الاسم/التصنيف/المبلغ) تظهر على كل أجهزتك. أما <b>فتح الملف نفسه</b> فيكتمل على كل جهاز بعد ربط OneDrive (حساب الـ1 تيرا).</div>';
  // لوحة الإحصائيات
  h+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:9px;margin-bottom:14px">';
  h+=card('📚','إجمالي المستندات',s.total,'#2771ab');
@@ -387,12 +427,13 @@ async function save(){
    project:document.getElementById('arc-proj').value||'',
    notes:document.getElementById('arc-notes').value.trim(),
    fileRef, fileMime:_pending.mime, fileName:_pending.name, fileSize:_pending.size,
-   hash:_pending.hash, status:'active', createdAt:Date.now()
+   hash:_pending.hash, status:'active', createdAt:Date.now(), updatedAt:Date.now()
  };
  const docs=loadDocs(); docs.unshift(doc);
  if(!saveDocs(docs)){ try{await window._fileDel(fileRef);}catch(_){ } return; }
  _toast('✅ تمت إضافة المستند ('+doc.no+')','ok');
  closeAdd(); render();
+ pushCloud().then(()=>render()); // مزامنة السجل للسحابة (أفضل جهد)
 }
 
 async function view(id){
@@ -421,8 +462,9 @@ async function del(id){
  let ok=true;
  if(window.confirm2) ok=await window.confirm2({title:'حذف مستند',msg:'حذف «'+_esc(d.title||d.fileName||'')+'» من الأرشيف؟ (يُنقل لسلة المحذوفات)',ok:'حذف',danger:true});
  if(!ok)return;
- d.status='trash'; d.trashedAt=Date.now(); saveDocs(docs);
+ d.status='trash'; d.trashedAt=Date.now(); d.updatedAt=Date.now(); saveDocs(docs);
  _toast('🗑️ نُقل لسلة المحذوفات','ok'); render();
+ pushCloud().then(()=>render());
 }
 
 /* ---------- تنقّل داخلي ---------- */
