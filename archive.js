@@ -67,33 +67,37 @@ function mergeDocs(a,b){
  (a||[]).concat(b||[]).forEach(d=>{if(!d||!d.id)return;const p=by[d.id];if(!p||_docStamp(d)>=_docStamp(p))by[d.id]=d;});
  return Object.values(by).sort((x,y)=>_docStamp(y)-_docStamp(x));
 }
-async function pullMerge(){
- if(typeof window.cloudPull!=='function'){ _cloudState='local'; return false; }
- let row, errored=false;
- try{ row=await window.cloudPull('archive','docs'); }catch(_){ errored=true; }
- if(errored){ _cloudState='error'; return false; }
- // row===null يعني «لا يوجد صف بعد» — ليس خطأ (أول استخدام)
- if(row&&row.data&&Array.isArray(row.data.docs)){
-   saveDocs(mergeDocs(loadDocs(),row.data.docs));
+/* مزامنة متسلسلة (طابور واحد) لمنع تصادم النسخ [SYNC_STALE]:
+ * كل عملية = سحب+دمج ثم دفع، مع إعادة محاولة واحدة عند تعارض النسخة. */
+let _syncBusy=false, _syncQueued=false;
+async function _syncOnce(){
+ // سحب + دمج (يهيّئ النسخة الحالية للصف)
+ let row, pulled=false;
+ try{ row=await window.cloudPull('archive','docs'); pulled=true; }catch(_){}
+ if(!pulled){ _cloudState='error'; return false; }
+ if(row&&row.data&&Array.isArray(row.data.docs))saveDocs(mergeDocs(loadDocs(),row.data.docs));
+ // دفع (يشمل tombstones كي ينتشر الحذف)
+ try{ const ok=await window.cloudPush('archive','docs',{docs:loadDocs(),v:1}); if(ok){_cloudState='synced';return true;} }
+ catch(_){}
+ return false; // تعارض/فشل — ستُعاد المحاولة
+}
+async function cloudSync(){
+ if(typeof window.cloudPull!=='function'||typeof window.cloudPush!=='function'){ _cloudState='local'; return; }
+ if(_syncBusy){ _syncQueued=true; return; }
+ _syncBusy=true;
+ try{
+   let ok=await _syncOnce();
+   if(!ok)ok=await _syncOnce(); // محاولة ثانية بعد إعادة السحب (تحل SYNC_STALE)
+   if(!ok)_cloudState='error';
+ } finally {
+   _syncBusy=false;
+   if(_syncQueued){ _syncQueued=false; setTimeout(cloudSync,400); }
+   else if(document.getElementById('arc-root'))render();
  }
- _cloudState='synced';
- return true;
 }
-async function pushCloud(){
- if(typeof window.cloudPush!=='function'||typeof window.cloudPull!=='function'){ _cloudState='local'; return false; }
- // اسحب أولًا (الآلية تهيّئ النسخة وتشترط ذلك) + ادمج كي لا نطمس سجلات جهاز آخر
- try{ const row=await window.cloudPull('archive','docs'); if(row&&row.data&&Array.isArray(row.data.docs))saveDocs(mergeDocs(loadDocs(),row.data.docs)); }catch(_){}
- const docs=loadDocs(); // يشمل tombstones (status:'trash') كي ينتشر الحذف
- try{ const r=await window.cloudPush('archive','docs',{docs,v:1}); _cloudState=r?'synced':'error'; return r; }
- catch(_){ _cloudState='error'; return false; }
-}
+function pushCloud(){ return cloudSync(); } // توافق مع النداءات القائمة
 let _synced=false;
-async function syncNow(force){
- if(_synced&&!force)return;
- _synced=true;
- const ok=await pullMerge();
- if(ok)render(); // أعد الرسم بعد جلب سجلات الأجهزة الأخرى
-}
+async function syncNow(force){ if(_synced&&!force)return; _synced=true; cloudSync(); }
 
 /* دمج: مستندات الأرشيف (قابلة للتعديل) + مرفقات المشاريع القائمة (قراءة فقط) */
 function aggregate(){
