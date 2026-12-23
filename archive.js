@@ -127,9 +127,10 @@ function stats(){
  const byHash={}; let dups=0;
  all.forEach(d=>{if(d.hash){byHash[d.hash]=(byHash[d.hash]||0)+1;}});
  Object.values(byHash).forEach(n=>{if(n>1)dups+=n-1;});
- // عروض أسعار (خطابات) سارية/منتهية
+ // عروض/مستندات سارية/منتهية (خطابات النظام + مستندات الأرشيف ذات صلاحية)
  let qValid=0,qExp=0;
  _lets().forEach(l=>{const dd=_daysTo(l.validUntil||l.valid_until);if(dd==null)return;dd>=0?qValid++:qExp++;});
+ all.forEach(d=>{if(!d.validUntil)return;const dd=_daysTo(d.validUntil);if(dd==null)return;dd>=0?qValid++:qExp++;});
  let lastBackup='—';try{const t=+localStorage.getItem('hd-last-sync-ok');if(t)lastBackup=new Date(t).toLocaleString('en-GB');}catch(_){}
  return {total:all.length,addedThisMonth,dups,invNoAtt,projNoDocs,qValid,qExp,lastBackup};
 }
@@ -151,8 +152,29 @@ function nextNumber(catId){
 /* ========================================================================== */
 /*  الواجهة                                                                    */
 /* ========================================================================== */
-let _view={cat:null,q:''};
+let _view={cat:null,q:'',mode:'folders'}; // folders | list | compare
+let _detailId=null;         // معرّف المستند المفتوح في التفاصيل
+let _cmp=[];                // معرّفات العروض المختارة للمقارنة
 let _pending=null; // {blob,mime,name,size,hash}
+
+/* اسم ملف موحّد: التاريخ_النوع_الشركة_الرقم */
+function catName(id){const c=CAT_BY_ID[id];return c?c.name:'';}
+function stdFilename(d){
+ const ext=(d.fileName||'').split('.').pop().toLowerCase()||'pdf';
+ const parts=[d.date||'', catName(d.cat), (d.supplier||d.title||''), (d.no||'')].map(x=>String(x||'').trim()).filter(Boolean);
+ let name=parts.join('_').replace(/[\\/:*?"<>|#%]+/g,'-').replace(/\s+/g,'-').replace(/-{2,}/g,'-');
+ return (name||'مستند')+'.'+ext;
+}
+/* حالة الصلاحية من validUntil */
+function expStatus(d){
+ if(!d.validUntil)return null;
+ const t=new Date(d.validUntil+'T00:00:00'); if(isNaN(t))return null;
+ const today=new Date(); today.setHours(0,0,0,0);
+ const days=Math.round((t-today)/86400000);
+ if(days<0)return {label:'منتهي',cls:'exp',color:'#B91C1C',bg:'#FEE2E2',note:'منتهي منذ '+Math.abs(days)+' يوم',expired:true};
+ if(days<=5)return {label:'قارب الانتهاء',cls:'soon',color:'#B45309',bg:'#FEF3C7',note:'متبقٍ '+days+' يوم',expired:false};
+ return {label:'ساري',cls:'ok',color:'#15803D',bg:'#DCFCE7',note:'متبقٍ '+days+' يوم',expired:false};
+}
 
 function render(){
  const root=document.getElementById('arc-root'); if(!root)return;
@@ -196,7 +218,14 @@ function render(){
  h+='<button class="btn btn-p btn-sm" onclick="window.Archive.openAdd()" style="white-space:nowrap">➕ إضافة مستند</button>';
  h+='<button class="btn btn-s btn-sm" onclick="window.Archive.openBulk()" style="white-space:nowrap">📥 رفع متعدد</button>';
  h+='</div>';
- if(_view.q){ h+=renderResults(_view.q); }
+ // مبدّل العرض
+ const tabBtn=(m,ic,lbl)=>'<button onclick="window.Archive._mode(\''+m+'\')" style="border:1px solid var(--bd);background:'+((_view.mode===m&&!_view.cat&&!_view.q)?'var(--pr);color:#fff':'#fff;color:var(--t2)')+';border-radius:9px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:Cairo,sans-serif">'+ic+' '+lbl+'</button>';
+ h+='<div style="display:flex;gap:7px;margin-bottom:12px;flex-wrap:wrap">'+tabBtn('folders','🗂️','التصنيفات')+tabBtn('list','📋','القائمة الكاملة')+tabBtn('compare','⚖️','مقارنة العروض')+(_cmp.length?'<span style="align-self:center;font-size:10.5px;color:var(--pr);font-weight:700">('+_cmp.length+' مختار للمقارنة)</span>':'')+'</div>';
+ // المحتوى
+ if(_detailId){ h+=renderDetail(_detailId); }
+ else if(_view.q){ h+=renderList(_view.q); }
+ else if(_view.mode==='compare'){ h+=renderCompare(); }
+ else if(_view.mode==='list'){ h+=renderList(''); }
  else if(_view.cat){ h+=renderCat(_view.cat); }
  else { h+=renderCatGrid(); }
  root.innerHTML=h;
@@ -296,6 +325,7 @@ function ensureModal(){
  '<label style="font-size:11.5px;font-weight:700">المورد/الجهة (اختياري)<input id="arc-supplier" style="width:100%;padding:9px;border:1px solid var(--bd);border-radius:8px;margin-top:3px"></label>'+
  '<label style="font-size:11.5px;font-weight:700">المشروع (اختياري)<select id="arc-proj" style="width:100%;padding:9px;border:1px solid var(--bd);border-radius:8px;font-family:Cairo,sans-serif;margin-top:3px">'+projOpts+'</select></label>'+
  '</div>'+
+ '<label style="font-size:11.5px;font-weight:700">صلاحية العرض/المستند حتى (اختياري — لتنبيه الانتهاء)<input id="arc-valid" type="date" style="width:100%;padding:9px;border:1px solid var(--bd);border-radius:8px;margin-top:3px"></label>'+
  '<label style="font-size:11.5px;font-weight:700">ملاحظات<textarea id="arc-notes" rows="2" style="width:100%;padding:9px;border:1px solid var(--bd);border-radius:8px;margin-top:3px;font-family:Cairo,sans-serif"></textarea></label>'+
  '<div style="font-size:10.5px;color:var(--t2);background:#F0F9FF;border:1px solid #BAE6FD;border-radius:7px;padding:7px 9px">🤖 عند اختيار الملف يقرأه النظام تلقائيًا ويعبّئ الحقول ويصنّفه — وتقدر تعدّل أي حقل يدويًا. '+((window.OneDrive&&window.OneDrive.connected&&window.OneDrive.connected())?'☁️ سيُحفظ في OneDrive.':'📂 يُحفظ محليًا (اربط OneDrive للحفظ السحابي).')+'</div>'+
  '<label class="btn btn-o" style="text-align:center;cursor:pointer;padding:11px"><span id="arc-file-lbl">📎 اختر ملف (حد أقصى 10 ميجا)</span><input id="arc-file" type="file" style="display:none"></label>'+
@@ -419,6 +449,7 @@ function openAdd(catId){
  document.getElementById('arc-amt').value='';
  document.getElementById('arc-supplier').value='';
  document.getElementById('arc-notes').value='';
+ const vi=document.getElementById('arc-valid'); if(vi)vi.value='';
  const fin=document.getElementById('arc-file'); if(fin)fin.value='';
  document.getElementById('arc-file-status').innerHTML='';
  document.getElementById('arc-file-lbl').textContent='📎 اختر ملف (حد أقصى 10 ميجا)';
@@ -446,6 +477,7 @@ async function save(){
    supplier:document.getElementById('arc-supplier').value.trim(),
    project:document.getElementById('arc-proj').value||'',
    notes:document.getElementById('arc-notes').value.trim(),
+   validUntil:(document.getElementById('arc-valid')||{}).value||'',
    fileRef, fileMime:_pending.mime, fileName:_pending.name, fileSize:_pending.size,
    oneDriveId:'', oneDriveName:'', webUrl:'',
    hash:_pending.hash, status:'active', createdAt:Date.now(), updatedAt:Date.now()
@@ -632,11 +664,117 @@ async function bgUpload(created){
  _toast('☁️ رُفع '+ok+' لـ OneDrive'+(fail?(' • تعذّر '+fail+' (محفوظة محليًا)'):''), fail?'er':'ok');
 }
 
+/* ===================== القائمة الكاملة (جدول احترافي) ===================== */
+function renderList(q){
+ let list=aggregate();
+ if(q){ const t=q.trim().toLowerCase(); list=list.filter(d=>[d.title,d.no,d.supplier,d.notes,d.fileName,d.projectName||_projName(d.project)].some(v=>String(v||'').toLowerCase().includes(t))); }
+ list.sort((a,b)=>(new Date(b.date||0).getTime()||b.createdAt||0)-(new Date(a.date||0).getTime()||a.createdAt||0));
+ let h='<div style="font-size:11.5px;color:var(--t2);font-weight:700;margin-bottom:8px">'+(q?'🔍 نتائج البحث: ':'📋 كل المستندات: ')+list.length+'</div>';
+ if(!list.length)return h+'<div style="text-align:center;color:var(--t3);padding:22px;background:#F8FAFC;border-radius:10px;border:1px dashed var(--bd)">لا توجد مستندات</div>';
+ list.forEach(d=>{
+   const c=CAT_BY_ID[d.cat]||{color:'#64748B',icon:'📄',name:''}; const ex=expStatus(d);
+   h+='<div onclick="window.Archive.openDetail(\''+d.id+'\')" style="cursor:pointer;background:#fff;border:1px solid var(--bd);border-radius:10px;padding:10px 12px;margin-bottom:7px;border-right:3px solid '+c.color+';display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">';
+   h+='<div style="flex:1;min-width:150px"><div style="font-weight:800;font-size:12.5px">'+_esc(d.supplier||d.title||d.fileName||'—')+'</div>';
+   h+='<div style="font-size:10.5px;color:var(--t2);margin-top:3px"><span style="background:'+c.color+'18;color:'+c.color+';border-radius:999px;padding:1px 8px;font-weight:700">'+c.icon+' '+_esc(c.name)+'</span>'+(d.no?' · #'+_esc(d.no):'')+(d.date?' · '+new Date(d.date).toLocaleDateString('en-GB'):'')+'</div></div>';
+   h+='<div style="text-align:left;min-width:86px">';
+   if(+d.amount>0)h+='<div style="font-weight:800;font-size:12.5px">'+_fmt(d.amount)+' <span style="font-size:9px;color:var(--t3)">ر.س</span></div>';
+   if(ex)h+='<div style="margin-top:3px"><span style="background:'+ex.bg+';color:'+ex.color+';border-radius:999px;padding:1px 8px;font-size:9.5px;font-weight:700">'+ex.label+'</span></div>';
+   h+='</div></div>';
+ });
+ return h;
+}
+
+/* ===================== تفاصيل المستند ===================== */
+function renderDetail(id){
+ const d=aggregate().find(x=>x.id===id);
+ if(!d)return '<button class="btn btn-o btn-sm" onclick="window.Archive.closeDetail()">← رجوع</button><div style="padding:16px;color:var(--t3)">المستند غير موجود</div>';
+ const c=CAT_BY_ID[d.cat]||{color:'#64748B',icon:'📄',name:''}; const ex=expStatus(d);
+ const total=+d.amount||0, sub=total?total/1.15:0, vat=total?total-sub:0;
+ const pn=d.projectName||_projName(d.project); const std=stdFilename(d);
+ const isQuote=(d.cat==='sup_quote'||d.cat==='cust_quote');
+ let h='<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap"><button class="btn btn-o btn-sm" onclick="window.Archive.closeDetail()" style="padding:5px 10px">← رجوع</button>';
+ if(isQuote)h+='<button class="btn btn-s btn-sm" style="padding:5px 10px" onclick="window.Archive.toggleCmp(\''+d.id+'\')">'+(_cmp.indexOf(d.id)>=0?'✓ ضمن المقارنة':'⚖️ أضِف للمقارنة')+'</button>';
+ h+='</div>';
+ h+='<div style="background:#fff;border:1px solid var(--bd);border-radius:12px;padding:15px;border-right:3px solid '+c.color+'">';
+ h+='<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:start"><div><div style="font-weight:800;font-size:15px">'+_esc(d.supplier||d.title||'—')+'</div>';
+ h+='<div style="font-size:11.5px;color:var(--t2);margin-top:3px">'+c.icon+' '+_esc(c.name)+(d.no?' · رقم '+_esc(d.no):'')+(d.date?' · '+new Date(d.date).toLocaleDateString('en-GB'):'')+(pn?' · 🏗️ '+_esc(pn):'')+'</div></div>';
+ if(ex)h+='<span style="background:'+ex.bg+';color:'+ex.color+';border-radius:999px;padding:3px 11px;font-size:10.5px;font-weight:700;white-space:nowrap">'+ex.label+' — '+ex.note+'</span>';
+ h+='</div>';
+ // شبكة المبالغ
+ if(total>0){
+   const kv=(k,v)=>'<div style="background:var(--bg,#F8FAFC);border:1px solid var(--bd);border-radius:9px;padding:8px 11px"><div style="font-size:10px;color:var(--t2);font-weight:600">'+k+'</div><div style="font-weight:800;font-size:13px">'+v+'</div></div>';
+   h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0">'+
+      kv('الإجمالي قبل الضريبة',_fmt(Math.round(sub))+' ر.س')+
+      kv('ضريبة القيمة المضافة 15%',_fmt(Math.round(vat))+' ر.س')+
+      kv('الإجمالي شامل الضريبة','<span style="color:'+c.color+'">'+_fmt(total)+' ر.س</span>')+
+      kv('التاريخ',d.date?new Date(d.date).toLocaleDateString('en-GB'):'—')+'</div>';
+   h+='<div style="font-size:9.5px;color:var(--t3);margin-bottom:6px">* تفصيل الضريبة محسوب تقديريًا من الإجمالي (نسبة 15%).</div>';
+ }
+ if(d.notes)h+='<div style="font-size:11.5px;color:var(--t2);font-style:italic;margin:4px 0">📝 '+_esc(d.notes)+'</div>';
+ // اسم الملف الموحّد
+ h+='<div style="margin-top:12px;background:#F8FAFC;border:1px dashed var(--bd);border-radius:9px;padding:10px 12px">';
+ h+='<div style="font-size:10px;color:var(--t2);font-weight:600;margin-bottom:3px">اسم الملف الموحّد المقترح (التاريخ_النوع_الجهة_الرقم)</div>';
+ h+='<div style="font-family:monospace;direction:ltr;text-align:left;font-size:11px;word-break:break-all">'+_esc(std)+'</div>';
+ h+='<div style="font-size:10px;color:var(--t3);margin-top:5px">المجلد: الأرشيف / '+_esc(c.name)+'</div>';
+ h+='<button class="btn btn-o btn-sm" style="margin-top:8px;padding:4px 10px;font-size:10.5px" onclick="window.Archive.copyStd(\''+d.id+'\')">📋 نسخ اسم الملف</button></div>';
+ // أزرار الملف
+ h+='<div style="display:flex;gap:6px;margin-top:12px">';
+ if(d.fileRef||d.oneDriveId){
+   h+='<button class="btn btn-s btn-sm" style="flex:1" onclick="window.Archive.view(\''+d.id+'\')">👁️ عرض الملف</button>';
+   h+='<button class="btn btn-o btn-sm" style="flex:1" onclick="window.Archive.download(\''+d.id+'\')">⬇️ تنزيل</button>';
+ }
+ if(d.source==='archive')h+='<button class="btn btn-d btn-sm" style="flex:1" onclick="window.Archive.del(\''+d.id+'\')">🗑️ حذف</button>';
+ h+='</div></div>';
+ return h;
+}
+
+/* ===================== مقارنة العروض ===================== */
+function renderCompare(){
+ const avail=aggregate().filter(d=>d.cat==='sup_quote'||d.cat==='cust_quote');
+ const sel=aggregate().filter(d=>_cmp.indexOf(d.id)>=0);
+ let h='<div style="font-size:12px;color:var(--t2);font-weight:700;margin-bottom:8px">⚖️ مقارنة عروض الأسعار</div>';
+ if(!avail.length)return h+'<div style="text-align:center;color:var(--t3);padding:22px;background:#F8FAFC;border-radius:10px;border:1px dashed var(--bd)">لا توجد عروض أسعار مؤرشفة بعد. أضف عروضًا وصنّفها «عروض أسعار».</div>';
+ // اختيار العروض
+ h+='<div style="background:#F0F9FF;border:1px solid #BAE6FD;border-radius:9px;padding:9px 12px;font-size:11px;color:#0369A1;margin-bottom:10px">اختر عرضين أو أكثر لنفس البند للمقارنة:</div>';
+ h+='<div style="display:grid;gap:6px;margin-bottom:14px">';
+ avail.forEach(d=>{
+   const on=_cmp.indexOf(d.id)>=0;
+   h+='<div onclick="window.Archive.toggleCmp(\''+d.id+'\')" style="cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;background:'+(on?'#DCFCE7':'#fff')+';border:1px solid '+(on?'#15803D':'var(--bd)')+';border-radius:9px;padding:8px 11px">';
+   h+='<div style="font-size:12px;font-weight:700">'+(on?'✅ ':'⬜ ')+_esc(d.supplier||d.title||'—')+(d.no?' <span style="color:var(--t3);font-weight:600">#'+_esc(d.no)+'</span>':'')+'</div>';
+   h+='<div style="font-weight:800;font-size:12px;white-space:nowrap">'+(+d.amount>0?_fmt(d.amount)+' ر.س':'—')+'</div></div>';
+ });
+ h+='</div>';
+ if(sel.length<2)return h+'<div style="text-align:center;color:var(--t3);padding:14px">اختر عرضين على الأقل لعرض المقارنة.</div>';
+ // المقارنة
+ const withAmt=sel.filter(q=>+q.amount>0);
+ const min=withAmt.length?Math.min(...withAmt.map(q=>+q.amount)):0;
+ const max=withAmt.length?Math.max(...withAmt.map(q=>+q.amount)):0;
+ h+='<div style="font-size:12px;font-weight:800;margin-bottom:8px">النتيجة</div><div style="display:grid;gap:8px">';
+ [...sel].sort((a,b)=>(+a.amount||1e18)-(+b.amount||1e18)).forEach(q=>{
+   const win=(+q.amount===min&&min>0);
+   const pct=max>0&&+q.amount>0?Math.round((+q.amount/max)*100):0;
+   h+='<div style="background:'+(win?'#DCFCE7':'#fff')+';border:1px solid '+(win?'#15803D':'var(--bd)')+';border-radius:11px;padding:11px 13px">';
+   h+='<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><div style="font-weight:800;font-size:12.5px">'+_esc(q.supplier||q.title||'—')+(win?' <span style="background:#15803D;color:#fff;border-radius:999px;padding:1px 8px;font-size:9px">الأوفر</span>':'')+'</div>';
+   h+='<div style="font-weight:800;font-size:13.5px">'+(+q.amount>0?_fmt(q.amount)+' ر.س':'بلا مبلغ')+'</div></div>';
+   if(pct>0)h+='<div style="margin-top:6px;background:#EEF2F6;border-radius:6px;height:14px;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:'+(win?'#15803D':'#94A3B8')+';border-radius:6px"></div></div>';
+   h+='<button class="btn btn-o btn-sm" style="margin-top:7px;padding:3px 9px;font-size:10px" onclick="window.Archive.toggleCmp(\''+q.id+'\')">إزالة من المقارنة</button>';
+   h+='</div>';
+ });
+ h+='</div>';
+ if(min>0&&max>min)h+='<div style="margin-top:10px;background:#DCFCE7;border:1px solid #15803D;border-radius:10px;padding:11px 13px;font-size:12px;color:#065F46"><b>الخلاصة:</b> أوفر عرض يوفّر <b>'+_fmt(max-min)+' ر.س</b> (نحو '+Math.round(((max-min)/max)*100)+'%) مقارنة بالأعلى. تأكّد من تطابق الكميات والمواصفات والصلاحية قبل الاعتماد.</div>';
+ return h;
+}
+
 /* ---------- تنقّل داخلي ---------- */
 let _searchT=null;
-function _onSearch(v){_view.q=v; if(_searchT)clearTimeout(_searchT); _searchT=setTimeout(()=>{const root=document.getElementById('arc-root');if(!root)return; const box=document.getElementById('arc-search'); const pos=box?box.selectionStart:null; render(); const nb=document.getElementById('arc-search'); if(nb){nb.focus(); if(pos!=null)try{nb.setSelectionRange(pos,pos);}catch(_){}}},180);}
-function _openCat(id){_view.cat=id;_view.q='';render();}
+function _onSearch(v){_view.q=v; _detailId=null; if(_searchT)clearTimeout(_searchT); _searchT=setTimeout(()=>{const root=document.getElementById('arc-root');if(!root)return; const box=document.getElementById('arc-search'); const pos=box?box.selectionStart:null; render(); const nb=document.getElementById('arc-search'); if(nb){nb.focus(); if(pos!=null)try{nb.setSelectionRange(pos,pos);}catch(_){}}},180);}
+function _openCat(id){_view.cat=id;_view.q='';_view.mode='folders';_detailId=null;render();}
 function _back(){_view.cat=null;_view.q='';render();}
+function _mode(m){_view.mode=m;_view.cat=null;_view.q='';_detailId=null;render();}
+function openDetail(id){_detailId=id;render();}
+function closeDetail(){_detailId=null;render();}
+function toggleCmp(id){const i=_cmp.indexOf(id);if(i>=0)_cmp.splice(i,1);else _cmp.push(id);render();}
+function copyStd(id){const d=aggregate().find(x=>x.id===id);if(!d)return;const name=stdFilename(d);const done=()=>_toast('📋 نُسخ: '+name,'ok');try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(name).then(done,done);else{const ta=document.createElement('textarea');ta.value=name;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(_){}document.body.removeChild(ta);done();}}catch(_){ _toast(name,'ok'); }}
 
 async function connectOneDrive(){
  if(!(window.OneDrive&&window.OneDrive.available&&window.OneDrive.available()))return _toast('أداة الربط لم تُحمّل بعد — أعد المحاولة بعد لحظات','er');
@@ -651,6 +789,7 @@ async function disconnectOneDrive(){
 window.Archive={ ARCHIVE_CATS, CAT_BY_ID, stats, fileHash, nextNumber, aggregate,
   render, openAdd, closeAdd, save, view, download, del, _onSearch, _openCat, _back,
   connectOneDrive, disconnectOneDrive,
-  openBulk, closeBulk, saveBulk, _bulkSet, _bulkDrop };
+  openBulk, closeBulk, saveBulk, _bulkSet, _bulkDrop,
+  _mode, openDetail, closeDetail, toggleCmp, copyStd };
 window.renderArchive=render;
 })();
