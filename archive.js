@@ -68,21 +68,21 @@ function mergeDocs(a,b){
  return Object.values(by).sort((x,y)=>_docStamp(y)-_docStamp(x));
 }
 async function pullMerge(){
- if(typeof window.cloudPull!=='function')return false;
- let row;
- try{ row=await window.cloudPull('archive','docs'); }catch(_){ _cloudState='error'; return false; }
- if(row===null){ _cloudState='error'; return false; } // خطأ شبكة/صلاحية
- _cloudState='synced';
+ if(typeof window.cloudPull!=='function'){ _cloudState='local'; return false; }
+ let row, errored=false;
+ try{ row=await window.cloudPull('archive','docs'); }catch(_){ errored=true; }
+ if(errored){ _cloudState='error'; return false; }
+ // row===null يعني «لا يوجد صف بعد» — ليس خطأ (أول استخدام)
  if(row&&row.data&&Array.isArray(row.data.docs)){
-   const merged=mergeDocs(loadDocs(),row.data.docs);
-   saveDocs(merged);
+   saveDocs(mergeDocs(loadDocs(),row.data.docs));
  }
+ _cloudState='synced';
  return true;
 }
 async function pushCloud(){
- if(typeof window.cloudPush!=='function'||typeof window.cloudPull!=='function')return false;
- // لا بد من سحب أولًا (الآلية تشترط ذلك) + دمج كي لا نطمس سجلات جهاز آخر
- const ok=await pullMerge(); if(!ok)return false;
+ if(typeof window.cloudPush!=='function'||typeof window.cloudPull!=='function'){ _cloudState='local'; return false; }
+ // اسحب أولًا (الآلية تهيّئ النسخة وتشترط ذلك) + ادمج كي لا نطمس سجلات جهاز آخر
+ try{ const row=await window.cloudPull('archive','docs'); if(row&&row.data&&Array.isArray(row.data.docs))saveDocs(mergeDocs(loadDocs(),row.data.docs)); }catch(_){}
  const docs=loadDocs(); // يشمل tombstones (status:'trash') كي ينتشر الحذف
  try{ const r=await window.cloudPush('archive','docs',{docs,v:1}); _cloudState=r?'synced':'error'; return r; }
  catch(_){ _cloudState='error'; return false; }
