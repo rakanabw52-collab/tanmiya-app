@@ -518,7 +518,8 @@ function ensureBulkModal(){
  document.body.appendChild(inp);
  inp.addEventListener('change',onBulkPick);
 }
-function openBulk(){ ensureBulkModal(); const inp=document.getElementById('arc-bulk-input'); if(inp){inp.value='';inp.click();} }
+function _resetBulkBtn(){ const btn=document.getElementById('arc-bulk-save'); if(btn){btn.disabled=false;btn.textContent='💾 حفظ الكل';} }
+function openBulk(){ ensureBulkModal(); _bulkSaving=false; _resetBulkBtn(); const inp=document.getElementById('arc-bulk-input'); if(inp){inp.value='';inp.click();} }
 function closeBulk(){ const mb=document.getElementById('arc-bulk-mb'); if(mb)mb.classList.remove('show'); if(!_bulkSaving)_bulk=[]; }
 
 async function onBulkPick(e){
@@ -534,6 +535,7 @@ async function onBulkPick(e){
    error: f.size>maxSize?('الحجم '+(f.size/1024/1024).toFixed(1)+'MB أكبر من 10 ميجا'):''
  }));
  document.getElementById('arc-bulk-mb').classList.add('show');
+ _bulkSaving=false; _resetBulkBtn();
  renderBulk();
  // قراءة تسلسلية لكل ملف
  for(let i=0;i<_bulk.length;i++){
