@@ -28,6 +28,13 @@ assert.equal(x.close.vat,(150-30)*100);assert.equal(y.close.vat,(120+300-60-15-2
 // Reclassifying a transfer as a loan moves equity to liabilities without touching profit.
 const loan=JSON.parse(JSON.stringify(bank));loan.tx[6].c='loan';const l=run(loan).by[2025];
 assert.equal(l.profit,y.profit);assert.equal(l.liab,y.liab-20000);assert.ok(l.balanced);
+// Owner's personal-account payments: matched/pending never change results, extra is a cost, gov settles VAT.
+const mine=JSON.parse(JSON.stringify(bank));mine.personal=[{i:0,d:'2025-01-05',a:-70,s:'match'},{i:1,d:'2025-01-06',a:-80,s:'check'},{i:2,d:'2025-01-07',a:-90,s:'none'}];
+const m0=run(mine).by[2025];assert.equal(m0.profit,y.profit);assert.equal(m0.equity,y.equity);assert.equal(m0.own.match,7000);
+mine.personal[1].s='extra';mine.personal.push({i:3,d:'2025-02-01',a:-25,s:'gov'});const m1=run(mine),m2=m1.by[2025];
+assert.equal(m2.profit,y.profit-8000);assert.equal(m2.close.vat,y.close.vat-2500);assert.equal(m2.close.capital,y.close.capital+10500);
+assert.equal(m2.close.cash,y.close.cash);assert.ok(m2.balanced);assert.deepEqual(m1.issues,[]);
+mine.personal.push({i:4,d:'2030-01-01',a:-1,s:'match'});assert.equal(run(mine).issues.length,1);
 // Problems surface instead of being hidden.
 const bad=JSON.parse(JSON.stringify(bank));bad.closing=1;bad.tx[4].p=[];const e=run(bad).issues;
 assert.ok(e.some(m=>m.includes('الختامي'))&&e.some(m=>m.includes('غير موزع')));

@@ -16,6 +16,9 @@ const CLASSES={
  assetq:'شراء أصل — لم تثبت ملكية المؤسسة',asset:'أصل ثابت باسم المؤسسة',loan:'قرض (مستلم/مسدد)'};
 /* ما لا يثبت أنه مصروف أو أصل للمؤسسة يمر عبر جاري المالك */
 const TO_OWNER=['owner','related','acct2','assetq'];
+/* مدفوعات المالك من حساباته الشخصية: المطابق لتكلفة مسجلة لا يُحسب ثانية، والمعلّق لا يؤثر حتى يُؤكد */
+const PERSONAL={match:'مطابق لتكلفة مسجلة (لا يُضاف مرة ثانية)',extra:'تكلفة غير مسجلة — تُضاف للمصروفات',
+ gov:'سداد هيئة الزكاة والضريبة',check:'بانتظار تأكيد المالك (لا يؤثر)',none:'شخصي — لا يخص المؤسسة'};
 
 /* تكاليف كل سنة بالهللة: صافية من الضريبة المختار استرجاعها */
 function costRows(src){
@@ -68,6 +71,9 @@ function compute(src){
  const known=new Set(projects.map(p=>p.id));
  for(const t of tx)if(t.c==='client'&&((t.p||[]).reduce((s,l)=>s+c2(l.a),0)!==c2(t.a)||(t.p||[]).some(l=>!known.has(l.id))))issues.push('تحصيل غير موزع على مشروع: '+t.d+' — '+t.a);
 
+ const personal=bank.personal||[],bad=personal.filter(t=>!PERSONAL[t.s]||yearOf(t.d)===null||yearOf(t.d)>years[years.length-1]);
+ if(bad.length)issues.push('مدفوعات شخصية بتاريخ أو تصنيف غير صالح: '+bad.length);
+
  // أرصدة افتتاحية: رصيد البنك قبل أول حركة = تمويل المالك
  let bal={cash:c2(bank.opening),ar:0,fixed:0,vat:0,loan:0,capital:c2(bank.opening),retained:0};
  for(const y of years){
@@ -78,17 +84,18 @@ function compute(src){
   const costBy={};cr.forEach(r=>{const n=projects.find(p=>p.id===r.pid)?.name||'تكاليف عامة';costBy[n]=(costBy[n]||0)+r.gross-r.vat;});
   const onlyVat=src.invs.filter(i=>i.status!=='cancelled'&&i.vatOnly===true&&['purchase','expense'].includes(i.type)&&yearOf(i.date)===y).reduce((s,i)=>s+c2(i.vat),0);
   const cost=costGross-costVat,fees=-sum('fees'),opex=-sum('opex');
-  const profit=revenue-cost-fees-opex;
+  const own={};for(const k of Object.keys(PERSONAL))own[k]=-personal.filter(t=>t.s===k&&slot(yearOf(t.d))===y).reduce((q,t)=>q+c2(t.a),0);
+  const profit=revenue-cost-fees-opex-own.extra;
   const received=projects.reduce((s,p)=>s+(p.bankBy[y]||0),0),outside=pr.reduce((s,p)=>s+p.outside,0);
   const paidBank=-sum('supplier'),paidOwner=costGross-paidBank; // ما لم يُدفع من الحساب دفعه المالك
   const bankOwner=TO_OWNER.reduce((m,k)=>(m[k]=sum(k),m),{});
-  const ownerNet=Object.values(bankOwner).reduce((s,v)=>s+v,0)+paidOwner+onlyVat-outside;
+  const ownerNet=Object.values(bankOwner).reduce((s,v)=>s+v,0)+paidOwner+onlyVat+own.extra+own.gov-outside;
   const asset=-sum('asset'),loan=sum('loan'),gov=-sum('gov'),flow=inY.reduce((s,t)=>s+c2(t.a),0);
   bal={cash:o.cash+flow,ar:o.ar+revenue+output-received-outside,fixed:o.fixed+asset,
-   vat:o.vat+output-costVat-onlyVat-gov,loan:o.loan+loan,capital:o.capital+ownerNet,retained:o.retained+profit};
+   vat:o.vat+output-costVat-onlyVat-gov-own.gov,loan:o.loan+loan,capital:o.capital+ownerNet,retained:o.retained+profit};
   const assets=bal.cash+bal.ar+bal.fixed,liab=bal.vat+bal.loan,equity=bal.capital+bal.retained;
   const operating=sum('client','supplier','fees','opex','gov'),investing=sum('asset'),financing=sum('loan',...TO_OWNER);
-  by[y]={y,open:o,close:bal,projects:pr,revenue,output,cost,costBy,costVat,onlyVat,fees,opex,profit,received,outside,gov,
+  by[y]={y,open:o,close:bal,projects:pr,revenue,output,cost,costBy,costVat,onlyVat,fees,opex,own,profit,received,outside,gov,
    paidBank,paidOwner,bankOwner,ownerNet,asset,loan,assets,liab,equity,operating,investing,financing,flow,
    arBy:projects.filter(p=>p.y<=y).map(p=>({name:p.name,v:p.gross-p.outside-Object.entries(p.bankBy).filter(([k])=>Number(k)<=y).reduce((s,[,v])=>s+v,0)})).filter(p=>p.v!==0),
    cf:{client:sum('client'),supplier:sum('supplier'),expenses:sum('fees','opex'),gov:sum('gov')},
@@ -98,7 +105,7 @@ function compute(src){
  if(bank.closing!==undefined&&c2(bank.closing)!==bal.cash)issues.push('رصيد الكشف الختامي لا يطابق مجموع الحركات');
  return {years,by,projects,issues,first,to:bank.to};
 }
-root.HDStatements={compute,costRows,CLASSES};
+root.HDStatements={compute,costRows,CLASSES,PERSONAL};
 if(typeof document==='undefined')return;
 
 /* ---------- الواجهة ---------- */
@@ -117,6 +124,16 @@ async function load(){
   state=bank?'':'لا يوجد كشف بنك مسجل، أو تعذر الاتصال بالسحابة.';
  }catch(_){state='تعذر تحميل كشف البنك؛ أعد المحاولة.';}
  loading=false;if(root._accView==='ofs')accGo('ofs');
+}
+async function setPersonal(i,s){
+ if(!bank?.personal?.some(x=>x.i===i)||!PERSONAL[s])return;
+ const row=await cloudPull('settings',ROW),cur=row?.data?.personal?.find(x=>x.i===i);
+ if(!cur){toast('تعذر الاتصال؛ لم يُحفظ التصنيف','er');return accGo('ofs');}
+ bank=row.data;const before=cur.s;cur.s=s;
+ if(!await cloudPush('settings',ROW,bank)){cur.s=before;toast('لم يُحفظ التصنيف؛ أعد المحاولة','er');}
+ else{try{localStorage.setItem(LOCAL,JSON.stringify(bank));}catch(_){}
+  if(typeof logEvent==='function')logEvent('تغيير تصنيف دفعة شخصية',cur.d+' • '+cur.a+' • '+PERSONAL[before]+' ← '+PERSONAL[s]);toast('حُفظ التصنيف وأُعيد حساب القوائم','ok');}
+ accGo('ofs');
 }
 async function setClass(i,cls){
  const t=bank?.tx.find(x=>x.i===i);if(!t||!CLASSES[cls]||cls===t.c)return;
@@ -147,10 +164,10 @@ function sheets(r,y){
   line('إجمالي الالتزامات وحقوق الملكية',x=>x.liab+x.equity,1)]},
  {title:'قائمة الدخل',sub:span,rows:[
   line('إيرادات عقود المقاولات (دون الضريبة)',x=>x.revenue),line('تكلفة المشاريع',x=>-x.cost),line('مجمل الربح',x=>x.revenue-x.cost,1),
-  line('مصروفات تشغيلية من كشف البنك',x=>-x.opex),line('رسوم بنكية (بالصافي من المسترد)',x=>-x.fees),line('صافي الربح قبل الزكاة',x=>x.profit,1)]},
+  line('مصروفات تشغيلية من كشف البنك',x=>-x.opex),line('رسوم بنكية (بالصافي من المسترد)',x=>-x.fees),line('مصروفات سددها المالك من حساباته ولم تُسجل',x=>-x.own.extra),line('صافي الربح قبل الزكاة',x=>x.profit,1)]},
  {title:'قائمة التغيرات في حقوق الملكية',sub:span,rows:[
   line('الرصيد أول السنة',x=>x.open.capital+x.open.retained),line('صافي الربح',x=>x.profit),
-  line('تكاليف وضريبة سددها المالك من خارج الحساب',x=>x.paidOwner+x.onlyVat),line('تحصيلات مسجلة لم تظهر في هذا الحساب',x=>-x.outside),
+  line('تكاليف وضريبة سددها المالك من خارج الحساب',x=>x.paidOwner+x.onlyVat+x.own.extra+x.own.gov),line('تحصيلات مسجلة لم تظهر في هذا الحساب',x=>-x.outside),
   line('جاري المالك عبر البنك (إيداعات أقل السحوبات)',x=>x.bankOwner.owner),line('أفراد وأطراف ذات علاقة',x=>x.bankOwner.related),
   line('تحويلات مع حساب المؤسسة الآخر',x=>x.bankOwner.acct2),line('مشتريات أصول لم تثبت ملكيتها للمؤسسة',x=>x.bankOwner.assetq),
   line('الرصيد آخر السنة',x=>x.equity,1)]},
@@ -163,13 +180,15 @@ function sheets(r,y){
   {h:'1. الإيرادات حسب المشروع'},...a.projects.map(q=>({t:q.name,v:[q.net,null]})),
   {h:'2. تكلفة المشاريع (صافية من الضريبة المختار استرجاعها)'},...names('costBy').map(n=>line(n,x=>x.costBy[n]||0)),
   {h:'3. ذمم العملاء آخر السنة'},...(ar.length?ar.map(n=>line(n,x=>x.arBy.find(q=>q.name===n)?.v||0)):[{t:'لا توجد ذمم قائمة',v:[0,p?0:null]}]),
-  {h:'4. حركة ضريبة القيمة المضافة'},line('الرصيد أول السنة',x=>x.open.vat),line('ضريبة المخرجات على العقود',x=>x.output),line('ضريبة المدخلات على المشاريع',x=>-x.costVat),line('ضريبة فواتير «استرجاع فقط»',x=>-x.onlyVat),line('مسدد للهيئة من هذا الحساب',x=>-x.gov),line('الرصيد آخر السنة',x=>x.close.vat,1)],
+  {h:'4. حركة ضريبة القيمة المضافة'},line('الرصيد أول السنة',x=>x.open.vat),line('ضريبة المخرجات على العقود',x=>x.output),line('ضريبة المدخلات على المشاريع',x=>-x.costVat),line('ضريبة فواتير «استرجاع فقط»',x=>-x.onlyVat),line('مسدد للهيئة من هذا الحساب',x=>-x.gov),line('مسدد للهيئة من حساب المالك الشخصي',x=>-x.own.gov),line('الرصيد آخر السنة',x=>x.close.vat,1),
+  {h:'5. مدفوعات تخص المؤسسة من حسابات المالك الشخصية'},...['match','extra','gov','check'].map(k=>line(PERSONAL[k],x=>x.own[k]))],
   notes:['أساس الإعداد: الاستحقاق. الإيراد من عقود النظام حسب نسبة الإنجاز وسنة بدء المشروع، والتكلفة بتاريخ السجل.',
    'النقد يمثل الحساب البنكي المنتهي بـ '+bank.acct+' فقط. لم يُقدَّم كشف حساب المؤسسة الآخر ولا أرصدة العهد النقدية.',
    'كل تكلفة مسجلة لم تُسدد من هذا الحساب عوملت على أنها مسددة من المالك، وتُدرج ضمن جاري المالك.',
    'التحويلات للأفراد وذوي العلاقة عوملت ضمن جاري المالك؛ إن كانت قروضًا أو أجورًا فيلزم تغيير تصنيفها.',
    'لم يُحتسب مخصص زكاة ولا إهلاك ولا مخصص نهاية خدمة لعدم توفر بياناتها.',
-   'رصيد الضريبة محسوب من السجلات وليس من إقرارات الهيئة، وأي سداد من حساب آخر غير ظاهر فيه.',
+   'رصيد الضريبة محسوب من السجلات وليس من إقرارات الهيئة، وأي سداد من حساب لم يُقدَّم كشفه غير ظاهر فيه.',
+   ...(bank.personalNote?[bank.personalNote]:[]),
    'مسودة إدارية غير مراجعة من محاسب قانوني، وكشف البنك المستخدم نسخة غير رسمية بنص البنك.']}];
 }
 function html(list,y,hasPrev){
@@ -197,7 +216,14 @@ function view(){
  if(showTx)h+='<div style="font-size:11.5px;color:#64748b;margin:9px 0">غيّر التصنيف إن كان غير صحيح، وتُحسب القوائم من جديد مباشرة.</div><div style="overflow-x:auto"><table class="acc-tbl"><thead><tr><th>التاريخ</th><th>البيان</th><th style="text-align:left">المبلغ</th><th>التصنيف</th></tr></thead><tbody>'
   +bank.tx.filter(t=>yearOf(t.d)===year).map(t=>'<tr><td style="white-space:nowrap">'+E(t.d)+'</td><td>'+E(t.n||CLASSES[t.c])+'</td><td class="acc-num" style="direction:ltr;text-align:left">'+M(c2(t.a))+'</td><td>'
    +(t.c==='client'?E((t.p||[]).map(l=>projs.find(p=>p.id===l.id)?.name||'').join(' + ')):'<select aria-label="تصنيف الحركة" onchange="HDStatements.setClass('+t.i+',this.value)" style="padding:5px;border:1px solid var(--bd);border-radius:7px;font-size:12px;max-width:190px">'+Object.keys(CLASSES).filter(k=>k!=='client').map(k=>'<option value="'+k+'"'+(k===t.c?' selected':'')+'>'+CLASSES[k]+'</option>').join('')+'</select>')+'</td></tr>').join('')+'</tbody></table></div>';
- return h+'</div>';
+ h+='</div>';
+ const mine=(bank.personal||[]).filter(t=>yearOf(t.d)===year);
+ if(mine.length)h+='<div class="acc-card"><div style="font-family:Cairo,sans-serif;font-weight:800;font-size:15px;color:#1e3a5f">مدفوعات من حسابات المالك الشخصية — '+year+'</div>'
+  +'<div style="font-size:11.5px;color:#64748b;margin:6px 0 9px">المطابق لتكلفة مسجلة لا يُضاف مرة ثانية. ما ينتظر التأكيد لا يؤثر في القوائم حتى تغيّر تصنيفه.</div>'
+  +'<div style="overflow-x:auto"><table class="acc-tbl"><thead><tr><th>التاريخ</th><th>البيان</th><th style="text-align:left">المبلغ</th><th>التصنيف</th></tr></thead><tbody>'
+  +mine.map(t=>'<tr><td style="white-space:nowrap">'+E(t.d)+'</td><td>'+E(t.n)+(t.m?'<div style="font-size:11px;color:#64748b">'+E(t.m)+'</div>':'')+'</td><td class="acc-num" style="direction:ltr;text-align:left">'+M(-c2(t.a))+'</td><td><select aria-label="تصنيف الدفعة" onchange="HDStatements.setPersonal('+t.i+',this.value)" style="padding:5px;border:1px solid var(--bd);border-radius:7px;font-size:12px;max-width:190px">'
+   +Object.keys(PERSONAL).map(k=>'<option value="'+k+'"'+(k===t.s?' selected':'')+'>'+PERSONAL[k]+'</option>').join('')+'</select></td></tr>').join('')+'</tbody></table></div></div>';
+ return h;
 }
 function print(){
  const r=prepare(),prev=!!r.by[year-1],w=root.open('','_blank');if(!w)return toast('اسمح بالنوافذ المنبثقة للطباعة','er');
@@ -216,7 +242,10 @@ function excel(){
  });
  const ws=XLSX.utils.aoa_to_sheet([['التاريخ','البيان','المبلغ','التصنيف'],...bank.tx.filter(t=>yearOf(t.d)===year).map(t=>[t.d,t.n||'',Number(t.a),CLASSES[t.c]])]);
  ws['!cols']=[{wch:12},{wch:32},{wch:14},{wch:36}];XLSX.utils.book_append_sheet(wb,ws,'حركات البنك');
+ const mine=(bank.personal||[]).filter(t=>yearOf(t.d)===year);
+ if(mine.length){const w2=XLSX.utils.aoa_to_sheet([['التاريخ','البيان','ملاحظة','المبلغ','التصنيف'],...mine.map(t=>[t.d,t.n||'',t.m||'',-Number(t.a),PERSONAL[t.s]])]);
+  w2['!cols']=[{wch:12},{wch:36},{wch:44},{wch:14},{wch:40}];XLSX.utils.book_append_sheet(wb,w2,'من حسابات المالك');}
  wb.Workbook={Views:[{RTL:true}]};XLSX.writeFile(wb,'القوائم-المالية-'+year+'.xlsx');
 }
-Object.assign(root.HDStatements,{view,print,excel,setClass,reload(){state='';bank=null;accGo('ofs');},year(y){year=y;accGo('ofs');},toggle(){showTx=!showTx;accGo('ofs');}});
+Object.assign(root.HDStatements,{view,print,excel,setClass,setPersonal,reload(){state='';bank=null;accGo('ofs');},year(y){year=y;accGo('ofs');},toggle(){showTx=!showTx;accGo('ofs');}});
 })(typeof window!=='undefined'?window:globalThis);
