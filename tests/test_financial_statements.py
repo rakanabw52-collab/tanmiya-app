@@ -1,0 +1,42 @@
+"""Five statements balance, reconcile to the bank and never double count (synthetic data only)."""
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+script = r'''
+const assert=require('node:assert/strict');require('./financial-statements.js');
+const projs=[{id:'a',name:'أ',status:'done',contractValue:1000,paidAmount:1150},
+ {id:'b',name:'ب',status:'done',contractValue:2000,paidAmount:0,siteExpensesTotal:460,siteExpensesVAT:60,siteVATRecoverable:true,siteExpensesDate:'2025-03-01'},
+ {id:'s',name:'دراسة',status:'study',contractValue:9999}];
+const year={a:2024,b:2025,s:2025};
+const invs=[{id:'1',type:'expense',projectId:'a',date:'2024-02-01',total:230,vat:30,vatRecoverable:true},
+ {id:'2',type:'expense',projectId:'b',date:'2025-02-01',total:300,vat:0},               // replaced by site total
+ {id:'3',type:'purchase',date:'2025-02-01',total:115,vat:15,vatOnly:true},              // VAT only, not a cost
+ {id:'4',type:'purchase',projectId:'a',date:'2024-02-01',total:500,vat:0,status:'cancelled'}];
+const bank={opening:10,closing:560,to:'2025-12-31',tx:[
+ {i:0,d:'2024-05-01',a:900,c:'client',p:[{id:'a',a:900}]},{i:1,d:'2024-05-02',a:-100,c:'supplier'},
+ {i:2,d:'2024-05-03',a:-5,c:'fees'},{i:3,d:'2024-05-04',a:-600,c:'owner'},
+ {i:4,d:'2025-05-01',a:575,c:'client',p:[{id:'b',a:575}]},{i:5,d:'2025-05-02',a:-20,c:'gov'},{i:6,d:'2025-05-03',a:-200,c:'related'}]};
+const run=b=>HDStatements.compute({projs,invs,ops:{},bank:b||bank,recognized:p=>p.contractValue,yearOfProject:p=>year[p.id]});
+const r=run(),x=r.by[2024],y=r.by[2025];
+assert.deepEqual(r.issues,[]);assert.ok(x.balanced&&y.balanced);
+assert.equal(x.profit,(1000-200-5)*100);assert.equal(y.profit,(2000-400)*100);
+assert.equal(x.close.cash,20500);assert.equal(y.close.cash,56000);
+assert.equal(x.close.ar,0);assert.equal(x.outside,25000);          // recorded collected, not in this account
+assert.equal(y.close.ar,(2300-575)*100);
+assert.equal(x.close.vat,(150-30)*100);assert.equal(y.close.vat,(120+300-60-15-20)*100);
+// Reclassifying a transfer as a loan moves equity to liabilities without touching profit.
+const loan=JSON.parse(JSON.stringify(bank));loan.tx[6].c='loan';const l=run(loan).by[2025];
+assert.equal(l.profit,y.profit);assert.equal(l.liab,y.liab-20000);assert.ok(l.balanced);
+// Problems surface instead of being hidden.
+const bad=JSON.parse(JSON.stringify(bank));bad.closing=1;bad.tx[4].p=[];const e=run(bad).issues;
+assert.ok(e.some(m=>m.includes('الختامي'))&&e.some(m=>m.includes('غير موزع')));
+'''
+
+
+def test_financial_statements():
+    subprocess.run(['node', '-e', script], cwd=ROOT, check=True)
+
+
+if __name__ == '__main__':
+    test_financial_statements()

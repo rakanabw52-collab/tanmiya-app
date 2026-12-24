@@ -72,7 +72,7 @@ root.reviewFuelVATCandidate=function(invoice,options={}){
 };
 root.hasValidVATRecoveryAdjustment=function(invoice,baseJournal){
  const meta=invoice?.vatRecoveryAdjustment;
- if(!meta||invoice.status==='cancelled'||invoice.vatRecoverable!==true||meta.financialSignature!==root.invoiceVATFinancialSignature(invoice)||cents(meta.amount)!==cents(invoice.vat)||!(cents(meta.amount)>0))return false;
+ if(!meta||invoice.status==='cancelled'||!(invoice.vatRecoverable===true||invoice.vatOnly===true)||meta.financialSignature!==root.invoiceVATFinancialSignature(invoice)||cents(meta.amount)!==cents(invoice.vat)||!(cents(meta.amount)>0))return false;
  const list=entries(),bases=list.filter(j=>j.source==='inv'&&j.sourceId===invoice.id);
  if(bases.length!==1)return false;
  const base=bases[0];

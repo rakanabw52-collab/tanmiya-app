@@ -45,10 +45,10 @@ const _arr=v=>Array.isArray(v)?v:[];
 const _esc=s=>(window.esc?window.esc(s):String(s||''));
 const _fmt=n=>(window.fmt?window.fmt(n):String(n||0));
 const _toast=(m,t)=>{if(window.toast)window.toast(m,t);};
-const _projName=id=>{const p=_arr(window.projs).find(x=>x.id===id);return p?p.name:'';};
-const _invs=()=>_arr(window.invs);
-const _projs=()=>_arr(window.projs);
-const _lets=()=>_arr(window.lets);
+const _projName=id=>{const p=_projs().find(x=>x.id===id);return p?p.name:'';};
+const _invs=()=>_arr(typeof invs!=='undefined'?invs:window.invs);
+const _projs=()=>_arr(typeof projs!=='undefined'?projs:window.projs);
+const _lets=()=>_arr(typeof lets!=='undefined'?lets:window.lets);
 const _today=()=>new Date();
 const _daysTo=d=>{if(!d)return null;const t=new Date(d);if(isNaN(t))return null;return Math.ceil((t-_today())/86400000);};
 
@@ -146,9 +146,9 @@ async function fileHash(blob){
 }
 
 /* ---------- ترقيم تلقائي للمستند ---------- */
-function nextNumber(catId){
+function nextNumber(catId,docs){
  const c=CAT_BY_ID[catId]; const pre=(c&&c.prefix)||'DOC'; const yr=new Date().getFullYear();
- const existing=loadDocs().filter(d=>d.cat===catId&&d.no&&d.no.indexOf(pre+'-'+yr)===0);
+ const existing=(docs||loadDocs()).filter(d=>d.cat===catId&&d.no&&d.no.indexOf(pre+'-'+yr)===0);
  let max=0; existing.forEach(d=>{const m=/(\d+)$/.exec(d.no||'');if(m)max=Math.max(max,+m[1]);});
  return pre+'-'+yr+'-'+String(max+1).padStart(4,'0');
 }
@@ -252,6 +252,20 @@ function renderCatGrid(){
  return h;
 }
 
+/* إجراءات المستند من القائمة مباشرة دون فتحه */
+function rowActions(d){
+ let h='<div onclick="event.stopPropagation()" style="display:flex;gap:5px;margin-top:8px;flex-wrap:wrap;width:100%;cursor:default">';
+ if(d.fileRef||d.oneDriveId){
+   h+='<button class="btn btn-s btn-sm" onclick="window.Archive.view(\''+d.id+'\')" style="flex:1;padding:5px;font-size:11px">عرض</button>';
+   h+='<button class="btn btn-o btn-sm" onclick="window.Archive.download(\''+d.id+'\')" style="flex:1;padding:5px;font-size:11px">تنزيل</button>';
+ }
+ if(d.source==='archive'){
+   h+='<select aria-label="نقل إلى تصنيف آخر" onchange="window.Archive.moveDoc(\''+d.id+'\',this.value)" style="flex:2;min-width:130px;padding:5px;border:1px solid var(--bd);border-radius:8px;font-family:Cairo,sans-serif;font-size:11px;background:#fff"><option value="">نقل إلى…</option>'+ARCHIVE_CATS.filter(x=>x.id!==d.cat).map(x=>'<option value="'+x.id+'">'+_esc(x.name)+'</option>').join('')+'</select>';
+   h+='<button class="btn btn-d btn-sm" onclick="window.Archive.del(\''+d.id+'\')" style="flex:1;padding:5px;font-size:11px">حذف</button>';
+ }
+ return h+'</div>';
+}
+
 function docCard(d){
  const c=CAT_BY_ID[d.cat]||{color:'#64748B',icon:'📄',name:''};
  const ext=(d.fileName||'').split('.').pop().toLowerCase();
@@ -270,15 +284,7 @@ function docCard(d){
  h+='<div style="font-family:Cairo,sans-serif;font-weight:800;font-size:12.5px;margin-bottom:3px">'+fi+' '+_esc(d.title||d.fileName||'بدون اسم')+(d.source==='project'?' <span style="font-size:9.5px;color:var(--t3);font-weight:600">(من مرفقات المشروع)</span>':'')+'</div>';
  h+='<div style="font-size:10.5px;color:var(--t2);line-height:1.6">'+meta.join(' • ')+'</div>';
  if(d.notes)h+='<div style="font-size:11px;color:var(--t2);margin-top:3px;font-style:italic">'+_esc(d.notes)+'</div>';
- h+='<div style="display:flex;gap:5px;margin-top:7px">';
- if(d.fileRef){
-   h+='<button class="btn btn-s btn-sm" onclick="window.Archive.view(\''+d.id+'\')" style="flex:1;padding:5px;font-size:11px">👁️ عرض</button>';
-   h+='<button class="btn btn-o btn-sm" onclick="window.Archive.download(\''+d.id+'\')" style="flex:1;padding:5px;font-size:11px">⬇️ تنزيل</button>';
- }
- if(d.source==='archive')
-   h+='<button class="btn btn-d btn-sm" onclick="window.Archive.del(\''+d.id+'\')" style="flex:1;padding:5px;font-size:11px">🗑️ حذف</button>';
- h+='</div></div>';
- return h;
+ return h+rowActions(d)+'</div>';
 }
 
 function renderCat(catId){
@@ -532,7 +538,8 @@ async function del(id){
  if(window.confirm2) ok=await window.confirm2({title:'حذف مستند',msg:'حذف «'+_esc(d.title||d.fileName||'')+'» من الأرشيف؟ (يُنقل لسلة المحذوفات)',ok:'حذف',danger:true});
  if(!ok)return;
  d.status='trash'; d.trashedAt=Date.now(); d.updatedAt=Date.now(); saveDocs(docs);
- _toast('🗑️ نُقل لسلة المحذوفات','ok'); render();
+ _toast('🗑️ نُقل لسلة المحذوفات','ok');
+ if(_detailId===id)closeDetail();else render();
  pushCloud().then(()=>render());
 }
 
@@ -631,7 +638,7 @@ async function saveBulk(){
  // 1) حفظ فوري: محليًا + بيانات وصفية (بلا انتظار الشبكة — لا تجمّد)
  const docs=loadDocs(); const created=[]; let n=0;
  for(const b of items){
-   const no=nextNumber(b.cat);
+   const no=nextNumber(b.cat,docs);
    const fileRef=(window._newFileRef?window._newFileRef():'f_'+Date.now()+'_'+(n++)+'_'+Math.random().toString(36).slice(2,8));
    try{ await window._filePut(fileRef,b.file); }catch(_){}
    const doc={
@@ -684,7 +691,7 @@ function renderList(q){
    h+='<div style="text-align:left;min-width:86px">';
    if(+d.amount>0)h+='<div style="font-weight:800;font-size:12.5px">'+_fmt(d.amount)+' <span style="font-size:9px;color:var(--t3)">ر.س</span></div>';
    if(ex)h+='<div style="margin-top:3px"><span style="background:'+ex.bg+';color:'+ex.color+';border-radius:999px;padding:1px 8px;font-size:9.5px;font-weight:700">'+ex.label+'</span></div>';
-   h+='</div></div>';
+   h+='</div>'+rowActions(d)+'</div>';
  });
  return h;
 }
@@ -827,11 +834,13 @@ async function uploadMissing(){
 /* ---------- تنقّل داخلي ---------- */
 let _searchT=null;
 function _onSearch(v){_view.q=v; _detailId=null; if(_searchT)clearTimeout(_searchT); _searchT=setTimeout(()=>{const root=document.getElementById('arc-root');if(!root)return; const box=document.getElementById('arc-search'); const pos=box?box.selectionStart:null; render(); const nb=document.getElementById('arc-search'); if(nb){nb.focus(); if(pos!=null)try{nb.setSelectionRange(pos,pos);}catch(_){}}},180);}
-function _openCat(id){_view.cat=id;_view.q='';_view.mode='folders';_detailId=null;render();}
-function _back(){_view.cat=null;_view.q='';render();}
+function _openCat(id){_gridY=window.scrollY;_view.cat=id;_view.q='';_view.mode='folders';_detailId=null;render();_scrollTo(0);}
+function _back(){_view.cat=null;_view.q='';render();_scrollTo(_gridY);}
 function _mode(m){_view.mode=m;_view.cat=null;_view.q='';_detailId=null;render();}
-function openDetail(id){_detailId=id;render();}
-function closeDetail(){_detailId=null;render();}
+let _listY=0,_gridY=0;
+function _scrollTo(y){window.scrollTo({top:y,behavior:'instant'});}
+function openDetail(id){if(!_detailId)_listY=window.scrollY;_detailId=id;render();_scrollTo(0);}
+function closeDetail(){_detailId=null;render();_scrollTo(_listY);}
 function moveDoc(id,newCat){
  if(!CAT_BY_ID[newCat])return;
  const docs=loadDocs(); const d=docs.find(x=>x.id===id); if(!d)return;

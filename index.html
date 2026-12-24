@@ -4,13 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#2771ab">
-<meta name="app-build" content="2026-12-23-1191">
+<meta name="app-build" content="2026-12-24-1192">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="هدف">
 <title>مؤسسة هدف التنمية للمقاولات — النظام الشامل</title>
 <!-- PWA -->
-<link rel="manifest" href="manifest.json?v=1191">
+<link rel="manifest" href="manifest.json?v=1192">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -568,7 +568,7 @@ body.hd-privacy #vt-iv,body.hd-privacy #vt-sn,body.hd-privacy #vt-pn{
 
 </style>
 
-<link rel="stylesheet" href="ops.css?v=1191">
+<link rel="stylesheet" href="ops.css?v=1192">
 <script>
 window.SOPS='hd-ops-v1';
 window.opsData={
@@ -746,7 +746,7 @@ window.opsData={
       </div>
     </div>
   </div>
-    <div style="text-align:center;color:var(--t3);font-size:11px;margin-top:16px;line-height:1.8;padding-bottom:8px">هدف التنمية — النظام الشامل<br><span style="font-size:10.5px">© جميع حقوق الطبع محفوظة لدى هدف التنمية للمقاولات</span><br><span style="font-size:10.5px">إصدار التطبيق <bdi>1191</bdi></span></div>
+    <div style="text-align:center;color:var(--t3);font-size:11px;margin-top:16px;line-height:1.8;padding-bottom:8px">هدف التنمية — النظام الشامل<br><span style="font-size:10.5px">© جميع حقوق الطبع محفوظة لدى هدف التنمية للمقاولات</span><br><span style="font-size:10.5px">إصدار التطبيق <bdi>1192</bdi></span></div>
 </section>
 
 <!-- المشاريع -->
@@ -1015,7 +1015,8 @@ window.opsData={
     <button class="acc-tab on" data-at="sum" onclick="accGo('sum')">📊 نظرة عامة</button>
     <button class="acc-tab" data-at="je" onclick="accGo('je')">📝 القيود اليومية</button>
     <button class="acc-tab" data-at="tb" onclick="accGo('tb')">⚖️ ميزان المراجعة</button>
-    <button class="acc-tab" data-at="fs" onclick="accGo('fs')">📄 القوائم المالية</button>
+    <button class="acc-tab" data-at="fs" onclick="accGo('fs')">📄 ملخص العقود</button>
+    <button class="acc-tab" data-at="ofs" onclick="accGo('ofs')">📑 القوائم المالية الخمس</button>
     <button class="acc-tab" data-at="coa" onclick="accGo('coa')">🗂️ شجرة الحسابات</button>
   </div>
   <div id="acc-body"></div>
@@ -1586,7 +1587,7 @@ window.opsData={
       </div>
       <button class="btn btn-p btn-bl btn-sm" onclick="cleanOrphanInvs()" style="background:#B91C1C">🔎 مراجعة ربط الفواتير</button>
     </div>
-    <div style="text-align:center;color:var(--t3);font-size:11px;margin-top:12px;line-height:1.8">هدف التنمية — النظام الشامل<br><span style="font-size:10.5px">© جميع حقوق الطبع محفوظة لدى هدف التنمية للمقاولات</span><br><span style="font-size:10.5px">إصدار التطبيق <bdi>1191</bdi></span></div>
+    <div style="text-align:center;color:var(--t3);font-size:11px;margin-top:12px;line-height:1.8">هدف التنمية — النظام الشامل<br><span style="font-size:10.5px">© جميع حقوق الطبع محفوظة لدى هدف التنمية للمقاولات</span><br><span style="font-size:10.5px">إصدار التطبيق <bdi>1192</bdi></span></div>
   </div>
 </div>
 
@@ -1643,8 +1644,8 @@ window.opsData={
   <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" width="24" height="24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
 </button>
 <div class="toast" id="toast"></div>
-<script src="invoice-allocations.js?v=1191"></script>
-<script src="invoice-vat-adjustments.js?v=1191"></script>
+<script src="invoice-allocations.js?v=1192"></script>
+<script src="invoice-vat-adjustments.js?v=1192"></script>
 <script>
 /* ========== CONSTANTS ========== */
 
@@ -3981,6 +3982,7 @@ function accGo(v){
   else if(v==='je')body.innerHTML=_accJE();
   else if(v==='tb')body.innerHTML=_accTB();
   else if(v==='fs')body.innerHTML=_accFS();
+  else if(v==='ofs')body.innerHTML=window.HDStatements?HDStatements.view():'';
   else if(v==='coa')body.innerHTML=_accCOA();
   if(_journalSyncIssues.length)body.insertAdjacentHTML('afterbegin','<div class="ops-note" style="background:#FEF3C7">'+_journalSyncIssues.map(esc).join('<br>')+'</div>');
 }
@@ -4041,7 +4043,7 @@ function _accSum(){
   h+=_kc('التكاليف والمصروفات',_accM(f.cost)+' ر.س','#B45309');
   h+=_kc('المتبقّي على العملاء',_accM(f.outstanding)+' ر.س','#C2410C');
   h+='</div>';
-  h+='<div style="display:flex;gap:8px;flex-wrap:wrap"><button onclick="accGo(\'fs\')" style="flex:1;min-width:150px;background:#1e3a5f;color:#fff;border:none;border-radius:9px;padding:11px;font-family:Cairo,sans-serif;font-weight:800;font-size:12.5px;cursor:pointer">📄 القوائم المالية</button><button onclick="openJE()" style="flex:1;min-width:150px;background:#EEF2FF;color:#3730A3;border:1px solid #C7D2FE;border-radius:9px;padding:11px;font-family:Cairo,sans-serif;font-weight:800;font-size:12.5px;cursor:pointer">📝 قيد يدوي</button></div>';
+  h+='<div style="display:flex;gap:8px;flex-wrap:wrap"><button onclick="accGo(\'ofs\')" style="flex:1;min-width:150px;background:#1e3a5f;color:#fff;border:none;border-radius:9px;padding:11px;font-family:Cairo,sans-serif;font-weight:800;font-size:12.5px;cursor:pointer">📄 القوائم المالية</button><button onclick="openJE()" style="flex:1;min-width:150px;background:#EEF2FF;color:#3730A3;border:1px solid #C7D2FE;border-radius:9px;padding:11px;font-family:Cairo,sans-serif;font-weight:800;font-size:12.5px;cursor:pointer">📝 قيد يدوي</button></div>';
   h+='<div style="font-size:11px;color:var(--t3);margin-top:10px;line-height:1.6">«القيود» و«ميزان المراجعة» تعرض القيد المزدوج الخام (للاستخدام المحاسبي المتقدّم) وقد لا تطابق القوائم أعلاه لأن بياناتك تتضمّن بنوداً مستوردة.</div>';
   return h;
 }
@@ -10533,7 +10535,7 @@ async function smartUpdateCheck(){
   }catch(e){}finally{_versionCheckBusy=false;}
 }
 /* ===== بانر «تم التحديث» فوق: يظهر مرة واحدة بعد أي رفع لرقم الإصدار ===== */
-const APP_UPD_NOTE='أصبح بإمكانك نقل المستند من تصنيف لآخر (مثلاً من عروض الأسعار إلى فواتير المبيعات): افتح تفاصيل المستند واختر التصنيف الجديد من قائمة «نقل المستند» فينتقل فورًا ويتزامن. مع أداة تدقيق الحفظ';
+const APP_UPD_NOTE='أُضيفت القوائم المالية الخمس لسنوات 2024 و2025 و2026 في المحاسبة من كشف البنك وعقود النظام، مع طباعة وExcel. وفي الأرشيف: الحذف والنقل من القائمة مباشرة، والرجوع إلى نفس المكان';
 let _updatedBannerHandled=false;
 function showUpdatedBanner(){
   try{
@@ -10637,17 +10639,18 @@ if('serviceWorker' in navigator){
     <div class="ops-modal-actions"><button class="ops-cancel" onclick="opsCloseModal()">إلغاء</button><button class="ops-save" onclick="opsSaveForm()">حفظ</button></div>
   </div>
 </div>
-<script src="purchase-payments.js?v=1191"></script>
-<script src="ops.js?v=1191"></script>
+<script src="purchase-payments.js?v=1192"></script>
+<script src="ops.js?v=1192"></script>
 
-<script src="settings.js?v=1191"></script>
-<script src="project-closeout.js?v=1191"></script>
-<script src="invoice-vat-review.js?v=1191"></script>
-<script src="data-quality.js?v=1191"></script>
-<script src="purchase-classification.js?v=1191"></script>
-<script src="purchase-classification-save.js?v=1191"></script>
-<script src="invoice-allocation-save.js?v=1191"></script>
-<script src="onedrive.js?v=1191"></script>
-<script src="archive.js?v=1191"></script>
+<script src="settings.js?v=1192"></script>
+<script src="project-closeout.js?v=1192"></script>
+<script src="invoice-vat-review.js?v=1192"></script>
+<script src="data-quality.js?v=1192"></script>
+<script src="purchase-classification.js?v=1192"></script>
+<script src="purchase-classification-save.js?v=1192"></script>
+<script src="invoice-allocation-save.js?v=1192"></script>
+<script src="financial-statements.js?v=1192"></script>
+<script src="onedrive.js?v=1192"></script>
+<script src="archive.js?v=1192"></script>
 </body>
 </html>
