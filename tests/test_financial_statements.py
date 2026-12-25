@@ -35,6 +35,12 @@ mine.personal[1].s='extra';mine.personal.push({i:3,d:'2025-02-01',a:-25,s:'gov'}
 assert.equal(m2.profit,y.profit-8000);assert.equal(m2.close.vat,y.close.vat-2500);assert.equal(m2.close.capital,y.close.capital+10500);
 assert.equal(m2.close.cash,y.close.cash);assert.ok(m2.balanced);assert.deepEqual(m1.issues,[]);
 mine.personal.push({i:4,d:'2030-01-01',a:-1,s:'match'});assert.equal(run(mine).issues.length,1);
+// Costs the client paid on our behalf settle the receivable without passing through bank or owner.
+const off=(v,cost)=>HDStatements.compute({projs:projs.map(p=>p.id==='a'?{...p,clientPaidCosts:v}:p),invs:cost?invs.concat([{id:'9',type:'expense',projectId:'a',date:'2024-03-01',total:cost,vat:0}]):invs,ops:{},bank,recognized:p=>p.contractValue,yearOfProject:p=>year[p.id]}).by[2024];
+const o0=off(0,200),o1=off(200,200),o2=off(9999,200);
+assert.equal(o1.offset,20000);assert.equal(o1.outside,o0.outside-20000);assert.equal(o1.paidOwner,o0.paidOwner-20000);
+assert.equal(o1.profit,o0.profit);assert.equal(o1.equity,o0.equity);assert.equal(o1.close.ar,o0.close.ar);assert.ok(o1.balanced);
+assert.equal(o2.offset,25000);assert.ok(o2.balanced);                // never more than the unbanked part
 // Problems surface instead of being hidden.
 const bad=JSON.parse(JSON.stringify(bank));bad.closing=1;bad.tx[4].p=[];const e=run(bad).issues;
 assert.ok(e.some(m=>m.includes('الختامي'))&&e.some(m=>m.includes('غير موزع')));

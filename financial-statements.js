@@ -65,7 +65,9 @@ function compute(src){
    +(src.ops.claims||[]).filter(c=>c.projectId===p.id&&c.partyType==='client'&&c.status!=='cancelled').reduce((s,c)=>s+c2(c.paid),0));
   const bankBy={};let banked=0;
   for(const t of tx)if(t.c==='client')for(const l of t.p||[])if(l.id===p.id){const y=yearOf(t.d);bankBy[y]=(bankBy[y]||0)+c2(l.a);banked+=c2(l.a);}
-  return {id:p.id,name:p.name,y:slot(src.yearOfProject(p)),net,gross,vat:gross-net,recorded,banked,bankBy,outside:Math.max(0,recorded-banked)};
+  // تكاليف دفعها العميل عنا وخصمها من مستحقاتنا: تُقفل من الذمة دون أن تمر بالبنك أو بالمالك
+  const offset=Math.min(Math.max(0,recorded-banked),Math.max(0,c2(p.clientPaidCosts)));
+  return {id:p.id,name:p.name,y:slot(src.yearOfProject(p)),net,gross,vat:gross-net,recorded,banked,bankBy,offset,outside:Math.max(0,recorded-banked-offset)};
  }).filter(p=>p.net>0);
  for(const p of projects)if(p.banked>p.gross+1)issues.push('تحصيل البنك أعلى من قيمة العقد: '+p.name);
  const known=new Set(projects.map(p=>p.id));
@@ -86,18 +88,18 @@ function compute(src){
   const cost=costGross-costVat,fees=-sum('fees'),opex=-sum('opex');
   const own={};for(const k of Object.keys(PERSONAL))own[k]=-personal.filter(t=>t.s===k&&slot(yearOf(t.d))===y).reduce((q,t)=>q+c2(t.a),0);
   const profit=revenue-cost-fees-opex-own.extra;
-  const received=projects.reduce((s,p)=>s+(p.bankBy[y]||0),0),outside=pr.reduce((s,p)=>s+p.outside,0);
-  const paidBank=-sum('supplier'),paidOwner=costGross-paidBank; // ما لم يُدفع من الحساب دفعه المالك
+  const received=projects.reduce((s,p)=>s+(p.bankBy[y]||0),0),outside=pr.reduce((s,p)=>s+p.outside,0),offset=pr.reduce((s,p)=>s+p.offset,0);
+  const paidBank=-sum('supplier'),paidOwner=costGross-paidBank-offset; // ما لم يُدفع من الحساب دفعه المالك
   const bankOwner=TO_OWNER.reduce((m,k)=>(m[k]=sum(k),m),{});
   const ownerNet=Object.values(bankOwner).reduce((s,v)=>s+v,0)+paidOwner+onlyVat+own.extra+own.gov-outside;
   const asset=-sum('asset'),loan=sum('loan'),gov=-sum('gov'),flow=inY.reduce((s,t)=>s+c2(t.a),0);
-  bal={cash:o.cash+flow,ar:o.ar+revenue+output-received-outside,fixed:o.fixed+asset,
+  bal={cash:o.cash+flow,ar:o.ar+revenue+output-received-outside-offset,fixed:o.fixed+asset,
    vat:o.vat+output-costVat-onlyVat-gov-own.gov,loan:o.loan+loan,capital:o.capital+ownerNet,retained:o.retained+profit};
   const assets=bal.cash+bal.ar+bal.fixed,liab=bal.vat+bal.loan,equity=bal.capital+bal.retained;
   const operating=sum('client','supplier','fees','opex','gov'),investing=sum('asset'),financing=sum('loan',...TO_OWNER);
-  by[y]={y,open:o,close:bal,projects:pr,revenue,output,cost,costBy,costVat,onlyVat,fees,opex,own,profit,received,outside,gov,
+  by[y]={y,open:o,close:bal,projects:pr,revenue,output,cost,costBy,costVat,onlyVat,fees,opex,own,profit,received,outside,offset,gov,
    paidBank,paidOwner,bankOwner,ownerNet,asset,loan,assets,liab,equity,operating,investing,financing,flow,
-   arBy:projects.filter(p=>p.y<=y).map(p=>({name:p.name,v:p.gross-p.outside-Object.entries(p.bankBy).filter(([k])=>Number(k)<=y).reduce((s,[,v])=>s+v,0)})).filter(p=>p.v!==0),
+   arBy:projects.filter(p=>p.y<=y).map(p=>({name:p.name,v:p.gross-p.outside-p.offset-Object.entries(p.bankBy).filter(([k])=>Number(k)<=y).reduce((s,[,v])=>s+v,0)})).filter(p=>p.v!==0),
    cf:{client:sum('client'),supplier:sum('supplier'),expenses:sum('fees','opex'),gov:sum('gov')},
    balanced:assets===liab+equity&&o.cash+operating+investing+financing===bal.cash};
   if(!by[y].balanced)issues.push('قوائم '+y+' غير متوازنة');
@@ -180,6 +182,7 @@ function sheets(r,y){
   {h:'1. الإيرادات حسب المشروع'},...a.projects.map(q=>({t:q.name,v:[q.net,null]})),
   {h:'2. تكلفة المشاريع (صافية من الضريبة المختار استرجاعها)'},...names('costBy').map(n=>line(n,x=>x.costBy[n]||0)),
   {h:'3. ذمم العملاء آخر السنة'},...(ar.length?ar.map(n=>line(n,x=>x.arBy.find(q=>q.name===n)?.v||0)):[{t:'لا توجد ذمم قائمة',v:[0,p?0:null]}]),
+  ...(a.offset||p?.offset?[line('تكاليف دفعها العميل عنا وخُصمت من المستحق (غير نقدية)',x=>x.offset)]:[]),
   {h:'4. حركة ضريبة القيمة المضافة'},line('الرصيد أول السنة',x=>x.open.vat),line('ضريبة المخرجات على العقود',x=>x.output),line('ضريبة المدخلات على المشاريع',x=>-x.costVat),line('ضريبة فواتير «استرجاع فقط»',x=>-x.onlyVat),line('مسدد للهيئة من هذا الحساب',x=>-x.gov),line('مسدد للهيئة من حساب المالك الشخصي',x=>-x.own.gov),line('الرصيد آخر السنة',x=>x.close.vat,1),
   {h:'5. مدفوعات تخص المؤسسة من حسابات المالك الشخصية'},...['match','extra','gov','check'].map(k=>line(PERSONAL[k],x=>x.own[k]))],
   notes:['أساس الإعداد: الاستحقاق. الإيراد من عقود النظام حسب نسبة الإنجاز وسنة بدء المشروع، والتكلفة بتاريخ السجل.',
