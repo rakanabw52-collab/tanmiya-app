@@ -315,6 +315,53 @@ function renderResults(q){
 }
 
 /* ---------- إضافة مستند ---------- */
+
+function invoiceBytes(raw){
+ const limit=10*1024*1024;
+ const encoded=raw.replace(/\s/g,'');
+ if(encoded.length>4*Math.ceil(limit/3))throw Error('الحجم يتجاوز 10 ميجابايت');
+ let data;
+ try{data=atob(encoded);}catch(_){throw Error('شغّل اختصار الفاتورة ثم أعد اللصق');}
+ if(data.length>limit)throw Error('الحجم يتجاوز 10 ميجابايت');
+ const formats=[['%PDF-','pdf','application/pdf'],['\xff\xd8\xff','jpg','image/jpeg'],['\x89PNG\r\n\x1a\n','png','image/png']];
+ const format=formats.find(row=>data.startsWith(row[0]));
+ if(!format)throw Error('شارك ملف PDF أو صورة JPEG أو PNG فقط');
+ return {bytes:Uint8Array.from(data,c=>c.charCodeAt(0)),ext:format[1],type:format[2]};
+}
+
+function setupInvoicePaste(){
+ const input=document.getElementById('arc-file');
+ const box=document.createElement('textarea');
+ box.rows=1;
+ box.placeholder='اضغط مطولًا هنا ثم اختر لصق الفاتورة';
+ box.setAttribute('aria-label','لصق الفاتورة من اختصار الآيفون');
+ box.style.cssText='width:100%;box-sizing:border-box;font-size:16px;padding:12px;direction:rtl';
+ box.addEventListener('beforeinput',event=>event.preventDefault());
+ box.addEventListener('paste',event=>{
+   event.preventDefault();
+   if(_pending)return _toast('افتح مستندًا جديدًا للصق فاتورة أخرى','er');
+   try{
+     const {bytes,ext,type}=invoiceBytes(event.clipboardData.getData('text/plain'));
+     const file=new File([bytes],'فاتورة-'+Date.now()+'.'+ext,{type});
+     onFile({target:{files:[file]}}).catch(()=>_toast('تعذرت القراءة، راجع الملف','er'));
+   }catch(error){_toast(error.message,'er');}
+ });
+ input.closest('label').after(box);
+}
+
+// The URL carries only a flag. File data enters through an explicit paste.
+if(new URLSearchParams(location.search).get('invoice')==='1'){
+ const button=document.createElement('button');
+ button.className='btn btn-o';
+ button.style.cssText='width:100%;margin:10px 0;padding:14px';
+ button.textContent='إضافة فاتورة من اختصار الآيفون';
+ button.onclick=()=>{
+   window.goTab('arc');
+   if(document.getElementById('sec-arc').classList.contains('active'))openAdd('incoming');
+ };
+ document.getElementById('sec-db')?.prepend(button);
+}
+
 function ensureModal(){
  if(document.getElementById('arc-mb'))return;
  const sel=ARCHIVE_CATS.map(c=>'<option value="'+c.id+'">'+c.icon+' '+_esc(c.name)+'</option>').join('');
@@ -346,6 +393,7 @@ function ensureModal(){
  '</div>';
  document.body.appendChild(mb);
  mb.querySelector('#arc-file').addEventListener('change',onFile);
+ setupInvoicePaste();
 }
 
 /* ===== القراءة الذكية: استخراج النص من الملف ===== */
