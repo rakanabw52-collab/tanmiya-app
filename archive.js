@@ -566,17 +566,63 @@ function _resetBulkBtn(){ const btn=document.getElementById('arc-bulk-save'); if
 function openBulk(){ ensureBulkModal(); _bulkSaving=false; _resetBulkBtn(); const inp=document.getElementById('arc-bulk-input'); if(inp){inp.value='';inp.click();} }
 function closeBulk(){ const mb=document.getElementById('arc-bulk-mb'); if(mb)mb.classList.remove('show'); if(!_bulkSaving)_bulk=[]; }
 
+/* حزمة جاهزة: ملف zip فيه فهرس archive-manifest.json يحدد عنوان كل ملف وتصنيفه ومشروعه.
+   أي zip بلا فهرس يبقى كما كان: يُحفظ ملفًا واحدًا دون فتحه. */
+const PACK_INDEX='archive-manifest.json';
+async function readPack(file){
+ const u=new Uint8Array(await file.arrayBuffer()), v=new DataView(u.buffer), dec=new TextDecoder('utf-8');
+ let end=-1;
+ for(let i=u.length-22;i>=0&&i>=u.length-65557;i--)if(v.getUint32(i,true)===0x06054b50){end=i;break;}
+ if(end<0)return null;
+ const count=v.getUint16(end+10,true), entries=[];
+ let p=v.getUint32(end+16,true);
+ for(let k=0;k<count;k++){
+   if(p+46>u.length||v.getUint32(p,true)!==0x02014b50)throw Error('ملف مضغوط تالف');
+   const nl=v.getUint16(p+28,true);
+   entries.push({name:dec.decode(u.subarray(p+46,p+46+nl)),method:v.getUint16(p+10,true),packed:v.getUint32(p+20,true),size:v.getUint32(p+24,true),at:v.getUint32(p+42,true)});
+   p+=46+nl+v.getUint16(p+30,true)+v.getUint16(p+32,true);
+ }
+ const index=entries.find(x=>x.name===PACK_INDEX);
+ if(!index)return null;
+ const bytes=async x=>{
+   const s=x.at+30+v.getUint16(x.at+26,true)+v.getUint16(x.at+28,true), raw=u.subarray(s,s+x.packed);
+   let out=raw;
+   if(x.method===8)out=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+   else if(x.method!==0)throw Error('طريقة ضغط غير مدعومة');
+   if(out.length!==x.size)throw Error('ملف ناقص داخل الحزمة: '+x.name);
+   return out;
+ };
+ const rows=JSON.parse(dec.decode(await bytes(index)));
+ if(!Array.isArray(rows))throw Error('فهرس الحزمة غير صالح');
+ const known=new Set(_projs().map(x=>x.id)), files=[];
+ for(const m of rows){
+   const x=entries.find(q=>q.name===m.file);
+   if(!x)throw Error('ملف مذكور في الفهرس وغير موجود: '+m.file);
+   const f=new File([x.size>10*1024*1024?new Uint8Array(0):await bytes(x)],x.name,{type:String(m.mime||'application/octet-stream')});
+   files.push({file:f,size:x.size,meta:{title:String(m.title||''),cat:CAT_BY_ID[m.cat]?m.cat:'incoming',project:known.has(m.project)?m.project:'',
+     date:/^\d{4}-\d{2}-\d{2}$/.test(m.date)?m.date:'',amount:Number(m.amount)>0?Number(m.amount):0,notes:String(m.notes||'')}});
+ }
+ return files;
+}
+
 async function onBulkPick(e){
  let files=Array.from(e.target.files||[]); e.target.value='';
  if(!files.length)return;
+ let metas=[];
+ if(files.length===1&&/\.zip$/i.test(files[0].name)){
+   try{
+     const pack=await readPack(files[0]);
+     if(pack){metas=pack.map(x=>({...x.meta,size:x.size}));files=pack.map(x=>x.file);}
+   }catch(err){return _toast('تعذر فتح الملف المضغوط: '+(err.message||''),'er');}
+ }
  if(files.length>50){ _toast('الحد 50 ملف — سأعالج أول 50','er'); files=files.slice(0,50); }
  const maxSize=10*1024*1024;
- _bulk=files.map(f=>({
-   file:f, name:f.name, size:f.size, mime:f.type||'application/octet-stream',
+ _bulk=files.map((f,i)=>({
+   file:f, name:f.name, size:metas[i]?.size??f.size, meta:metas[i]||null, project:metas[i]?.project||'', mime:f.type||'application/octet-stream',
    cat:'incoming', title:f.name.replace(/\.[^.]+$/,'').replace(/[_\-]+/g,' ').trim(),
    supplier:'', date:new Date().toISOString().slice(0,10), amount:0, notes:'',
-   hash:'', status: f.size>maxSize?'error':'reading',
-   error: f.size>maxSize?('الحجم '+(f.size/1024/1024).toFixed(1)+'MB أكبر من 10 ميجا'):''
+   hash:'', status: (metas[i]?.size??f.size)>maxSize?'error':'reading',
+   error: (metas[i]?.size??f.size)>maxSize?('الحجم '+((metas[i]?.size??f.size)/1024/1024).toFixed(1)+'MB أكبر من 10 ميجا'):''
  }));
  document.getElementById('arc-bulk-mb').classList.add('show');
  _bulkSaving=false; _resetBulkBtn();
@@ -587,6 +633,10 @@ async function onBulkPick(e){
    try{
      b.hash=await fileHash(b.file);
      const dup=aggregate().find(d=>d.hash&&d.hash===b.hash);
+     if(b.meta){
+       b.cat=b.meta.cat; b.title=b.meta.title||b.title; b.amount=b.meta.amount; b.notes=b.meta.notes; if(b.meta.date)b.date=b.meta.date;
+       b.status= dup?'dup':'ready'; b.dupName= dup?(dup.title||dup.fileName||''):''; renderBulk(); continue;
+     }
      let text=''; try{ text=await readFileText(b.file,b.mime,b.name); }catch(_){}
      const parsed=(window._parseExtractedText?window._parseExtractedText(text||''):{});
      b.cat=classify(b.name,text);
@@ -618,7 +668,7 @@ function renderBulk(){
      h+='<input value="'+_esc(b.title)+'" oninput="window.Archive._bulkSet('+i+',\'title\',this.value)" placeholder="العنوان" style="padding:6px;border:1px solid var(--bd);border-radius:6px;font-size:11.5px">';
      h+='<select onchange="window.Archive._bulkSet('+i+',\'cat\',this.value)" style="padding:6px;border:1px solid var(--bd);border-radius:6px;font-size:11.5px;font-family:Cairo,sans-serif">'+catOpts(b.cat)+'</select>';
      h+='</div>';
-     const meta=[]; if(b.date)meta.push('📅 '+b.date); if(b.amount>0)meta.push('💰 '+_fmt(b.amount)); if(b.supplier)meta.push('🏢 '+_esc(b.supplier));
+     const meta=[]; if(b.date)meta.push('📅 '+b.date); if(b.amount>0)meta.push('💰 '+_fmt(b.amount)); if(b.supplier)meta.push('🏢 '+_esc(b.supplier)); if(b.project)meta.push('🏗️ '+_esc(_projName(b.project)));
      if(meta.length)h+='<div style="font-size:10px;color:var(--t3);margin-top:4px">'+meta.join(' • ')+'</div>';
    }
    h+='<button class="btn btn-o btn-sm" style="padding:3px 8px;font-size:10px;margin-top:5px" onclick="window.Archive._bulkDrop('+i+')">إزالة</button>';
@@ -644,7 +694,7 @@ async function saveBulk(){
    const doc={
      id:(window.uid?window.uid('doc'):'doc_'+Date.now()+'_'+n),
      no, cat:b.cat, title:b.title||b.name, date:b.date, amount:+b.amount||0,
-     supplier:b.supplier||'', project:'', notes:b.notes||'',
+     supplier:b.supplier||'', project:b.project||'', notes:b.notes||'',
      fileRef, fileMime:b.mime, fileName:b.name, fileSize:b.size,
      oneDriveId:'', oneDriveName:'', webUrl:'',
      hash:b.hash, status:'active', createdAt:Date.now(), updatedAt:Date.now()
